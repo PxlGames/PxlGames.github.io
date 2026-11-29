@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="google-site-verification" content="AdBJ2W-6ETi4h7R690RXgKCAigakb0I2Gcrg4dMQPts" />
     <title>Chunk Junk Plugin Guide</title>
     <script>
         (function () {
@@ -596,16 +597,17 @@
             <li><a href="#svc-log">26. Logging</a></li>
             <li><a href="#svc-importexport">27. Import and export</a></li>
             <li><a href="#svc-assets">28. Assets and dialogs</a></li>
+            <li><a href="#svc-modifier">29. Modifiers</a></li>
         </ul>
 
         <h3>Reference</h3>
         <ul>
-            <li><a href="#practices">29. Best practices</a></li>
-            <li><a href="#limits">30. What you can't do</a></li>
-            <li><a href="#trouble">31. Troubleshooting</a></li>
-            <li><a href="#glossary">32. Glossary</a></li>
-            <li><a href="#types">33. Types</a></li>
-            <li><a href="#interfaces">34. Interfaces</a></li>
+            <li><a href="#practices">30. Best practices</a></li>
+            <li><a href="#limits">31. What you can't do</a></li>
+            <li><a href="#trouble">32. Troubleshooting</a></li>
+            <li><a href="#glossary">33. Glossary</a></li>
+            <li><a href="#types">34. Types</a></li>
+            <li><a href="#interfaces">35. Interfaces</a></li>
         </ul>
     </aside>
 
@@ -623,7 +625,7 @@
 
         <p>
             Chunk Junk is a block based 3D editor developed by PxlDev. You place blocks, shape them, paint
-            them, add lights, and export the result. Plugins let you bolt new features
+            them, add lights, import models, and export the project. Plugins let you bolt new features
             onto all of that without touching the main program.
         </p>
         <p>
@@ -666,6 +668,7 @@
                 <li><a href="#svc-log">Log service</a></li>
                 <li><a href="#svc-importexport">Import and export</a></li>
                 <li><a href="#svc-assets">Assets and dialogs</a></li>
+                <li><a href="#svc-modifier">Modifier service</a></li>
                 <li><a href="#practices">Best practices</a></li>
                 <li><a href="#limits">What you can't do</a></li>
                 <li><a href="#trouble">Troubleshooting</a></li>
@@ -725,7 +728,7 @@
             |
             +-- Load textures and materials
             +-- Build core systems
-            +-- Load plugins          &lt;-- your Initialize() runs here
+            +-- Load plugins          &lt;-- your plugin's Initialize() runs here
             +-- Open project or Welcome screen
             |
             +-- Main loop (repeats every frame)
@@ -851,6 +854,10 @@
                 <td><code>RenderPipeline</code></td>
                 <td>Runs the render passes in order, every frame.</td>
             </tr>
+            <tr>
+                <td><code>ModifierManager</code></td>
+                <td>Owns one modifier stack per layer and re-applies it whenever a modifier or the layer changes. See <a href="#svc-modifier">Modifier service</a>.</td>
+            </tr>
         </table>
 
         <p>
@@ -872,24 +879,27 @@
         </p>
 
         <p>
-            The one exception is <code>Layers.AddLayer</code>, which deliberately
-            skips the undo stack. Adding a hundred-thousand-block layer as one undo
-            entry would make the History panel unusable, and importers are the main
-            user of that call.
+            The exceptions are <code>Layers.AddLayer</code> and
+            <code>Layers.RemoveLayer</code>, which deliberately skip the undo stack.
+            Adding a hundred-thousand-block layer as one undo entry would make the
+            History panel unusable, and importers are the main user of those calls. If
+            you need several block changes to undo as one step, use
+            <code>Blocks.PlaceBlocks</code> / <code>Blocks.RemoveBlocks</code> or an
+            <a href="#svc-undo">undo group</a>.
         </p>
 
         <h2 id="scenes">5. Scenes and blocks <a class="editlink" href="#scenes">[link]</a></h2>
 
         <p>
-            A <strong>scene</strong> is one layer in the project. The name is a
-            leftover from an earlier design; think of it as a layer and you will be
+            A <strong>scene</strong> is one layer in the project. The name is
+            just a leftover from an earlier design for projects; think of it as a layer and you will be
             fine. Every project can have as many scenes as you want. Each scene holds
             a grid of <strong>blocks</strong>.
         </p>
 
         <ul>
             <li>A normal block is a cube with a texture on each of its six faces.</li>
-            <li>An editable block is a block whose eight corners have been moved. It can be any shape you want, as long as the corners stay inside the block's own cell (unless the project opts out of that constraint).</li>
+            <li>An editable block is a block whose eight corners have been moved, or a block which has more than eight corners. It can be any shape you want, as long as the corners stay inside the block's own cell (unless the project opts out of that constraint).</li>
             <li>A block position is an integer grid coordinate, written like <code>(2, 0, -1)</code>.</li>
         </ul>
 
@@ -992,18 +1002,31 @@
 
         <p>
             A plugin is a class library with one or more classes that implement
-            <code>IPlugin</code>. Here is the whole interface:
+            <code>IPlugin</code>. Only four members are required; everything else has a
+            default, so a small plugin stays small. Here is the whole interface:
         </p>
 
         <pre><code>public interface IPlugin
 {
+    // Required
     string Name { get; }
     string Description { get; }
     string Author { get; }
     string Version { get; }
 
-    void Initialize(IPluginContext context);
-    void Shutdown();
+    // Optional, all of these have defaults
+    Guid Id { get; }                           // default: stable GUID derived from Name
+    string? Homepage { get; }                  // default: null
+    string? License { get; }                   // default: null (SPDX id, e.g. "MIT")
+    IReadOnlyList&lt;string&gt; Tags { get; }        // default: empty
+    Version MinHostVersion { get; }            // default: 1.0.0
+    Version? MaxHostVersion { get; }           // default: null (no upper limit)
+
+    // Lifecycle: override whichever flavour you prefer, you never need both
+    void Initialize(IPluginContext context);                                    // default: no-op
+    ValueTask InitializeAsync(IPluginContext context, CancellationToken ct);    // default: calls Initialize
+    void Shutdown();                                                            // default: no-op
+    ValueTask ShutdownAsync(CancellationToken ct);                              // default: calls Shutdown
 }</code></pre>
 
         <table class="wikitable">
@@ -1011,27 +1034,120 @@
                 <th>Member</th>
                 <th>What it is for</th>
             </tr>
-            <tr><td><code>Name</code></td><td>Shown in the Settings window, on the Plugins tab. Also used as the key for the plugin's enabled state in the user's settings file.</td></tr>
-            <tr><td><code>Description</code></td><td>One line explaining what the plugin does.</td></tr>
-            <tr><td><code>Author</code></td><td>Your name, or your team's.</td></tr>
-            <tr><td><code>Version</code></td><td>Any text you like. Nobody parses it.</td></tr>
-            <tr><td><code>Initialize</code></td><td>Called once when the plugin is enabled. Register everything here.</td></tr>
-            <tr><td><code>Shutdown</code></td><td>Called once when the plugin is disabled. Do your own cleanup here.</td></tr>
+            <tr>
+                <td><code>Name</code></td>
+                <td>Shown in the Settings window, on the Plugins tab. Also used as the key for the plugin's enabled state in the user's settings file.</td>
+            </tr>
+            <tr>
+                <td><code>Description</code></td>
+                <td>One line explaining what the plugin does.</td>
+            </tr>
+            <tr>
+                <td><code>Author</code></td>
+                <td>Your name, or your team's. See <a href="#trust">Trust and signatures</a> for names you cannot use.</td>
+            </tr>
+            <tr>
+                <td><code>Version</code></td>
+                <td>Any text you like. Nobody parses it.</td>
+            </tr>
+            <tr>
+                <td><code>Id</code></td>
+                <td>A stable identifier for the plugin. New plugins should override it with a hard-coded GUID so it never changes when you rename the plugin. The default derives a GUID from <code>Name</code>. The editor reads it into its plugin list; the saved enabled state is currently still keyed by <code>Name</code>.</td>
+            </tr>
+            <tr>
+                <td><code>Homepage</code></td>
+                <td>Optional URL of your site or repository.</td>
+            </tr>
+            <tr>
+                <td><code>License</code></td>
+                <td>Optional SPDX license identifier, e.g. <code>"MIT"</code> or <code>"GPL-3.0-only"</code>.</td>
+            </tr>
+            <tr>
+                <td><code>Tags</code></td>
+                <td>Optional keywords for grouping plugins.</td>
+            </tr>
+            <tr>
+                <td><code>MinHostVersion</code></td>
+                <td>Lowest Plugin API version your plugin works with. If the running API is older, the plugin is not started and an error is shown.</td>
+            </tr>
+            <tr>
+                <td><code>MaxHostVersion</code></td>
+                <td>Highest Plugin API version your plugin works with, or <code>null</code> for no limit.</td>
+            </tr>
+            <tr>
+                <td><code>Initialize / InitializeAsync</code></td>
+                <td>Called once when the plugin is enabled. Register everything here.</td>
+            </tr>
+            <tr>
+                <td><code>Shutdown / ShutdownAsync</code></td>
+                <td>Called once when the plugin is disabled. Do your own cleanup here.</td>
+            </tr>
         </table>
 
+        <div class="infobox warn">
+            <span class="label">Which lifecycle method?</span>
+            The editor always calls <code>InitializeAsync</code> and <code>ShutdownAsync</code>.
+            Their default implementations call <code>Initialize</code> and <code>Shutdown</code>,
+            so overriding the plain versions is enough for most plugins. If you do override the
+            async versions, remember that the editor waits for them to finish
+            <em>on the main thread</em> before it continues. A slow
+            <code>InitializeAsync</code> freezes startup, so keep it short and move real I/O to
+            a background task that you start from there.
+        </div>
+        <div class="infobox">
+            <span class="label">Default interface members</span>
+            <code>Id</code>, <code>Homepage</code>, <code>License</code>, <code>Tags</code>,
+            <code>MinHostVersion</code>, <code>MaxHostVersion</code> and the four lifecycle
+            methods are C# default interface members. You can simply leave them out. If you want to
+            read one of them on your own class from your own code, cast to <code>IPlugin</code>
+            first (<code>((IPlugin)this).Id</code>), because default members are not visible on
+            the class type.
+        </div>
+        <div class="infobox">
+            <span class="label">Which version is checked?</span>
+            <code>MinHostVersion</code> and <code>MaxHostVersion</code> are compared against the version of
+            <code>ChunkJunk.PluginApi.dll</code> (currently 1.0.0.0), which is the thing that
+            actually decides whether your plugin binary is compatible. This is different from
+            <code>Host.Version</code> on the context, which is the version of the editor program
+            itself.
+        </div>
         <div class="infobox warn">
             <span class="label">Name is the identity</span>
             The plugin's <code>Name</code> is the key that decides whether the plugin
             is enabled on next launch. If you rename your plugin, the editor will
-            treat it as a brand-new plugin and enable it by default. Pick a name you
-            are happy with, because changing it later is effectively a reset.
+            treat it as a brand-new plugin and enable it by default, and the old saved
+            entry is removed the next time the editor scans the Plugins folder. Pick a name
+            you are happy with, because changing it later is effectively a reset.
         </div>
-
         <div class="infobox">
             <span class="label">One class, or many?</span>
             A single .dll can contain more than one <code>IPlugin</code> class. Each
             one becomes a separate plugin in the Settings window, with its own
-            enabled state. Most plugins have exactly one.
+            enabled state. Most plugins have exactly one. Plugin classes need a public
+            parameterless constructor, because the editor creates them with
+            <code>Activator.CreateInstance</code>.
+        </div>
+        <h3 id="trust">Trust and signatures</h3>
+
+        <p>
+            Plugins are ordinary .dll files and unsigned plugins load normally. Chunk Junk
+            additionally supports a signature file, <code>YourPlugin.dll.sig</code>, placed next
+            to the .dll. Only the Chunk Junk author can produce valid signatures. What the editor does
+            with them:
+        </p>
+        <ul>
+            <li><strong>No signature file.</strong> The plugin loads as an ordinary unsigned plugin.</li>
+            <li><strong>Valid signature.</strong> The plugin is marked as signed and its author is shown as signed.</li>
+            <li><strong>Signature that does not match the file.</strong> The editor refuses to load the .dll at all and shows an error. This also applies when you try to re-enable it later.</li>
+            <li><strong>Unsigned plugin whose <code>Author</code> merely contains a protected name.</strong> It loads, but with a warning badge and an "unverified" author label.</li>
+            <li><strong>Unsigned plugin whose <code>Author</code> is a protected name.</strong> This is treated as impersonation. The plugin is force-disabled, cannot be enabled or reloaded, and an error is shown.</li>
+        </ul>
+        <div class="infobox warn">
+            <span class="label">Protected names</span>
+            The protected names are: Mika Henttinen, PxlDev, Pxl Dev, ChunkJunk, Chunk Junk,
+            Official, Henttinen and Verified. The comparison ignores case, spacing, look-alike
+            characters and invisible characters, so spelling tricks do not get around it. Do not use
+            any of these words in your <code>Author</code> string.
         </div>
 
         <h2 id="folder">9. The Plugins folder <a class="editlink" href="#folder">[link]</a></h2>
@@ -1099,7 +1215,17 @@
                 partial type load) is reported in the console and skipped without
                 bringing down the loader.
             </li>
+            <li>
+                A <code>.sig</code> file with the same name as the .dll plus
+                <code>.sig</code> is read as that plugin's signature (see
+                <a href="#trust">Trust and signatures</a>).
+            </li>
         </ul>
+
+        <p>
+            If the user changes the plugin folder in Settings, the editor shuts down every
+            plugin, releases them, and scans the new folder from scratch.
+        </p>
 
         <h2 id="isolation">10. Isolation and unloading <a class="editlink" href="#isolation">[link]</a></h2>
 
@@ -1122,12 +1248,15 @@
         <div class="infobox">
             <span class="label">What gets shared, what doesn't</span>
             The host always shares a small set of well-known assemblies with plugins:
-            <code>ChunkJunk</code> itself, <code>OpenTK</code> and its sub-assemblies,
-            <code>ImGui.NET</code>, <code>AssimpNet</code>, <code>StbImageSharp</code>,
+            <code>ChunkJunk.PluginApi</code>, <code>ChunkJunk</code> itself,
+            <code>OpenTK</code> and its sub-assemblies, <code>ImGui.NET</code>,
+            <code>AssimpNet</code>, <code>StbImageSharp</code>,
             <code>StbImageWriteSharp</code> and <code>Vortice.Mathematics</code>.
-            Anything else is resolved from your plugin's own folder. If a reference
-            cannot be resolved from either place, the loader prints a warning and
-            the plugin may fail to load.
+            Because these come from the editor, types such as <code>Vector3</code>,
+            <code>Matrix4</code> and every API interface are the same type on both sides of the
+            plugin boundary. Do not ship your own copy of any of them. Anything else is
+            resolved from your plugin's own folder. If a reference cannot be resolved from either
+            place, the loader prints a warning and the plugin may fail to load.
         </div>
 
         <div class="infobox warn">
@@ -1138,12 +1267,69 @@
             up automatically.
         </div>
 
+        <div class="infobox">
+            <span class="label">Rebuilding while the editor runs</span>
+            The editor reads your .dll into memory instead of holding the file open, so you
+            can overwrite it with a fresh build while the editor is running. Press Reload on the
+            Plugins tab afterwards to pick up the new version.
+        </div>
+
+        <div class="infobox">
+            <span class="label">Reference warnings</span>
+            When a plugin is loaded, the editor looks at the assemblies it references. If it
+            references something that is not a system library, a shared library, a common
+            helper (Newtonsoft.Json, SixLabors.ImageSharp) or something that resolves from your
+            plugin folder, a warning toast and a console line are shown. It is only a warning,
+            but it usually means a dependency is missing.
+        </div>
+
         <p>
             Reload and Remove are buttons on the Plugins tab in Settings. Test both
             before you publish anything.
         </p>
 
         <h2 id="hello">11. Your first plugin <a class="editlink" href="#hello">[link]</a></h2>
+
+        <h3>Project setup</h3>
+
+        <p>
+            Create a normal .NET class library that targets <code>net10.0</code>. Reference
+            <code>ChunkJunk.PluginApi.dll</code> from the Plugin API folder that ships with the editor
+            (it also contains the XML documentation and the licence files), and reference OpenTK and
+            ImGui.NET at the same versions the editor uses. Mark all of them as not copied to your output,
+            because the editor provides them.
+        </p>
+
+        <pre><code>&lt;Project Sdk="Microsoft.NET.Sdk"&gt;
+
+  &lt;PropertyGroup&gt;
+    &lt;TargetFramework&gt;net10.0&lt;/TargetFramework&gt;
+    &lt;ImplicitUsings&gt;enable&lt;/ImplicitUsings&gt;
+    &lt;Nullable&gt;enable&lt;/Nullable&gt;
+  &lt;/PropertyGroup&gt;
+
+  &lt;ItemGroup&gt;
+    &lt;Reference Include="ChunkJunk.PluginApi"&gt;
+      &lt;HintPath&gt;path\to\PluginAPI\ChunkJunk.PluginApi.dll&lt;/HintPath&gt;
+      &lt;Private&gt;false&lt;/Private&gt;
+    &lt;/Reference&gt;
+
+    &lt;PackageReference Include="OpenTK"    Version="5.0.0-pre.16" ExcludeAssets="runtime" /&gt;
+    &lt;PackageReference Include="ImGui.NET" Version="1.90.9.1"     ExcludeAssets="runtime" /&gt;
+  &lt;/ItemGroup&gt;
+
+&lt;/Project&gt;</code></pre>
+
+        <div class="infobox warn">
+            <span class="label">Reference the API, not the editor</span>
+            Reference <code>ChunkJunk.PluginApi.dll</code> only. Do not reference the editor's own
+            <code>ChunkJunk.dll</code> and do not copy either of them into your plugin folder. Only the
+            plugin API is covered by the plugin licence (GPL-3.0 with additional permissions, see
+            <code>LICENSE-PLUGIN-API.txt</code> in the API folder); everything else in the editor is internal and can
+            change without notice.
+        </div>
+
+        <h3>The code</h3>
 
         <p>
             Here is a complete, tiny plugin. It adds one menu item and logs a message
@@ -1158,6 +1344,9 @@ public class HelloWorldPlugin : IPlugin
     public string Description =&gt; "Adds a menu item and a log message.";
     public string Author =&gt; "Example Author";
     public string Version =&gt; "1.0.0";
+
+    // Optional, but recommended, a hard-coded id that survives a rename.
+    public Guid Id =&gt; new Guid("5b1f7d0e-3c2a-4f6e-9a41-0d6d2a7b9c11");
 
     private IPluginContext _ctx;
 
@@ -1239,11 +1428,11 @@ public class HelloWorldPlugin : IPlugin
             </tr>
             <tr>
                 <td>Enable</td>
-                <td>The editor creates a context and calls <code>Initialize</code>.</td>
+                <td>The editor checks <code>MinHostVersion</code> / <code>MaxHostVersion</code>, creates a context and calls <code>InitializeAsync</code> (which calls <code>Initialize</code> by default). If it throws, an error is shown, everything registered so far is rolled back, and the plugin stays disabled.</td>
             </tr>
             <tr>
                 <td>Disable</td>
-                <td>The editor calls <code>Shutdown</code> and removes every registration you made through the context.</td>
+                <td>The editor calls <code>ShutdownAsync</code> (which calls <code>Shutdown</code> by default) and removes every registration you made through the context.</td>
             </tr>
             <tr>
                 <td>Reload</td>
@@ -1280,7 +1469,22 @@ public class HelloWorldPlugin : IPlugin
             <li>Overlay renderers swapped out with <code>Overlays.ReplaceOverlayRenderer</code>, which are restored to the original.</li>
             <li>Lighting, overlay and event subscriptions that go through the context.</li>
             <li>Importers and exporters registered through the context.</li>
+            <li>Actions registered with <code>Input.RegisterAction</code>.</li>
+            <li>
+                Modifier types registered with <code>Modifiers.Register</code>. Instances that already exist
+                in a project are not deleted: they are swapped for a disabled placeholder that keeps their
+                settings, and are restored when the plugin is enabled again. See
+                <a href="#svc-modifier">Modifier service</a>.
+            </li>
         </ul>
+
+        <div class="infobox tip">
+            <span class="label">Handles</span>
+            Every <code>Add...</code> and <code>Register...</code> method that creates something returns an
+            <code>IDisposable</code>. Disposing it removes just that one registration, which is handy when
+            a window or overlay should only exist while some feature is on. You do not have to keep the handle
+            for cleanup on shutdown, because the context already tracks everything.
+        </div>
 
         <p>
             Everything else is your responsibility. The most common thing you could
@@ -1295,51 +1499,146 @@ public class HelloWorldPlugin : IPlugin
             <code>Initialize</code>. It is the only connection you have to the editor.
             Everything else is reached through it.
         </p>
-
         <p>
             The context groups features into services, one per area. Here is the whole
             list.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Property</th>
                 <th>Interface</th>
                 <th>What it does</th>
             </tr>
-            <tr><td><code>Blocks</code></td><td><code>IBlockService</code></td><td>Place, remove, and read blocks.</td></tr>
-            <tr><td><code>Layers</code></td><td><code>ILayerService</code></td><td>Add whole new scenes in one call.</td></tr>
-            <tr><td><code>Materials</code></td><td><code>IMaterialService</code></td><td>Create materials and save textures.</td></tr>
-            <tr><td><code>Editor</code></td><td><code>IEditorService</code></td><td>Read and set the current tile, material, and world bounds.</td></tr>
-            <tr><td><code>Selection</code></td><td><code>ISelectionService</code></td><td>Read and change the current selection.</td></tr>
-            <tr><td><code>Undo</code></td><td><code>IUndoService</code></td><td>Push your own commands onto the undo stack.</td></tr>
-            <tr><td><code>Events</code></td><td><code>IEventService</code></td><td>Notifications when blocks or scenes change.</td></tr>
-            <tr><td><code>Rendering</code></td><td><code>IRenderService</code></td><td>Add your own render pass.</td></tr>
-            <tr><td><code>Lighting</code></td><td><code>ILightingService</code></td><td>Hook into the lighting step each frame.</td></tr>
-            <tr><td><code>Overlays</code></td><td><code>IOverlayService</code></td><td>Draw helper graphics on top of the scene.</td></tr>
-            <tr><td><code>UI</code></td><td><code>IImGuiService</code></td><td>Add menu items and windows.</td></tr>
-            <tr><td><code>Input</code></td><td><code>IInputService</code></td><td>Read input and register shortcuts.</td></tr>
-            <tr><td><code>Log</code></td><td><code>ILogService</code></td><td>Print messages to the user.</td></tr>
-            <tr><td><code>ImportExport</code></td><td><code>IImportExportService</code></td><td>Register new file formats.</td></tr>
-            <tr><td><code>Assets</code></td><td><code>IAssetService</code></td><td>Find asset paths and open file dialogs.</td></tr>
+            <tr>
+                <td><code>Host</code></td>
+                <td><code>IHostInfo</code></td>
+                <td>Name, version, executable path and user data folder of the editor.</td>
+            </tr>
+            <tr>
+                <td><code>Blocks</code></td>
+                <td><code>IBlockService</code></td>
+                <td>Place, remove, enumerate and read blocks in the active layer.</td>
+            </tr>
+            <tr>
+                <td><code>Layers</code></td>
+                <td><code>ILayerService</code></td>
+                <td>List, add, remove and switch layers.</td>
+            </tr>
+            <tr>
+                <td><code>Materials</code></td>
+                <td><code>IMaterialService</code></td>
+                <td>Create, list and delete materials; save textures.</td>
+            </tr>
+            <tr>
+                <td><code>Editor</code></td>
+                <td><code>IEditorService</code></td>
+                <td>Read and set the current tile and material, read the world bounds, rebuild meshes.</td>
+            </tr>
+            <tr>
+                <td><code>Selection</code></td>
+                <td><code>ISelectionService</code></td>
+                <td>Read and change the current selection.</td>
+            </tr>
+            <tr>
+                <td><code>Undo</code></td>
+                <td><code>IUndoService</code></td>
+                <td>Push your own commands onto the undo stack, group commands, undo and redo.</td>
+            </tr>
+            <tr>
+                <td><code>Events</code></td>
+                <td><code>IEventService</code></td>
+                <td>Notifications when blocks or layers change.</td>
+            </tr>
+            <tr>
+                <td><code>Rendering</code></td>
+                <td><code>IRenderService</code></td>
+                <td>Add your own render pass.</td>
+            </tr>
+            <tr>
+                <td><code>Lighting</code></td>
+                <td><code>ILightingService</code></td>
+                <td>Hook into the lighting step each frame.</td>
+            </tr>
+            <tr>
+                <td><code>Overlays</code></td>
+                <td><code>IOverlayService</code></td>
+                <td>Draw helper graphics on top of the scene.</td>
+            </tr>
+            <tr>
+                <td><code>UI</code></td>
+                <td><code>IImGuiService</code></td>
+                <td>Add menu items and windows.</td>
+            </tr>
+            <tr>
+                <td><code>Input</code></td>
+                <td><code>IInputService</code></td>
+                <td>Read input and register shortcuts.</td>
+            </tr>
+            <tr>
+                <td><code>Log</code></td>
+                <td><code>ILogService</code></td>
+                <td>Print messages to the user.</td>
+            </tr>
+            <tr>
+                <td><code>ImportExport</code></td>
+                <td><code>IImportExportService</code></td>
+                <td>Register new file formats.</td>
+            </tr>
+            <tr>
+                <td><code>Assets</code></td>
+                <td><code>IAssetService</code></td>
+                <td>Find asset paths and open file dialogs.</td>
+            </tr>
+            <tr>
+                <td><code>Modifiers</code></td>
+                <td><code>IModifierService</code></td>
+                <td>Register your own layer modifiers.</td>
+            </tr>
         </table>
-
         <p>
             Every service property is non-null for the lifetime of the context.
             Store the context in a field in your plugin and reach through it from
             anywhere else you need to.
         </p>
+        <h3>Host information</h3>
+
+        <p>
+            <code>Host</code> describes the editor process that is running your plugin. It is the
+            right place to look when you need a folder for your own files.
+        </p>
+        <table class="wikitable">
+            <tr>
+                <th>Member</th>
+                <th>What it gives you</th>
+            </tr>
+            <tr>
+                <td><code>Name</code></td>
+                <td>Product name, for example <code>"Chunk Junk Editor"</code>.</td>
+            </tr>
+            <tr>
+                <td><code>Version</code></td>
+                <td>Version of the editor program.</td>
+            </tr>
+            <tr>
+                <td><code>ExecutablePath</code></td>
+                <td>Full path of the running executable.</td>
+            </tr>
+            <tr>
+                <td><code>UserDataFolder</code></td>
+                <td>The editor's writable data folder (settings, materials, shapes), or null if the host does not expose one. A good place for your plugin's own settings file, in a subfolder named after your plugin.</td>
+            </tr>
+        </table>
 
         <h2 id="svc-block">14. Block service <a class="editlink" href="#svc-block">[link]</a></h2>
 
         <p>
-            Use this to place and remove blocks in the currently active scene. Every
-            change becomes one undo step.
+            Use this to place, remove and read blocks in the currently active scene. Every
+            change becomes an undo step. If there is no active scene, the calls do nothing and the
+            read methods return empty results.
         </p>
-
         <table class="wikitable">
             <tr>
-                <th>Method</th>
+                <th>Member</th>
                 <th>What it does</th>
             </tr>
             <tr>
@@ -1348,25 +1647,39 @@ public class HelloWorldPlugin : IPlugin
             </tr>
             <tr>
                 <td><code>GetBlock(Vector3i pos)</code></td>
-                <td>Returns a <code>BlockData</code>, or null if there is no block there.</td>
+                <td>Returns a <code>BlockData</code>, or null if there is no block there. For an editable block it includes copies of the corner vertices and the flag bytes.</td>
             </tr>
             <tr>
                 <td><code>PlaceBlock(Vector3i pos, BlockData block)</code></td>
-                <td>Places a block. Overwrites whatever was there.</td>
+                <td>Places a block. Overwrites whatever was there. One undo entry.</td>
             </tr>
             <tr>
                 <td><code>RemoveBlock(Vector3i pos)</code></td>
-                <td>Removes the block, if there is one.</td>
+                <td>Removes the block, if there is one. One undo entry.</td>
+            </tr>
+            <tr>
+                <td><code>BlockCount</code></td>
+                <td>Number of blocks in the active scene.</td>
+            </tr>
+            <tr>
+                <td><code>EnumeratePositions()</code></td>
+                <td>Every occupied grid position in the active scene. The result is a copy, so you can place or remove blocks while looping over it.</td>
+            </tr>
+            <tr>
+                <td><code>PlaceBlocks(IEnumerable&lt;(Vector3i Position, BlockData Block)&gt; blocks, string? undoDescription = null)</code></td>
+                <td>Places or overwrites many blocks as a <em>single</em> undo entry. The optional description shows in the History panel.</td>
+            </tr>
+            <tr>
+                <td><code>RemoveBlocks(IEnumerable&lt;Vector3i&gt; positions, string? undoDescription = null)</code></td>
+                <td>Removes many blocks as a single undo entry. Positions with no block are skipped.</td>
             </tr>
         </table>
-
         <h3>BlockData</h3>
 
         <p>
             <code>BlockData</code> is the DTO you use to describe a block. It carries
             the six face textures plus optional editable block data.
         </p>
-
         <pre><code>var block = BlockData.Uniform(tile, materialId);
 
 // Give this block custom corners. (Or leave as is for normal block mesh)
@@ -1377,7 +1690,7 @@ block.Vertices = new Vector3[]
 };
 
 // Mark some faces as using world-tied UVs. (Optional)
-block.UVModeFlags = 0x3F; 
+block.UVModeFlags = 0x3F;
 
 // Flip the diagonal on the top and bottom faces. (Optional)
 block.TriangulationFlags = 0x21;</code></pre>
@@ -1387,14 +1700,14 @@ block.TriangulationFlags = 0x21;</code></pre>
             matching editable block for you. If you leave them alone, you get a plain
             cube.
         </p>
-
         <div class="infobox warn">
             <span class="label">Bulk changes</span>
-            If you need to place tens of thousands of blocks, do not call
-            <code>PlaceBlock</code> in a loop. Use the Layer service instead; it is
-            much faster and it does not fill the undo stack with one entry per block.
+            For a few hundred or a few thousand blocks, use <code>PlaceBlocks</code> or
+            <code>RemoveBlocks</code>: you get one undo entry instead of thousands. For very large
+            amounts (tens of thousands and up) or for importers, use
+            <code>Layers.AddLayer</code> instead; it is much faster and does not touch the undo
+            stack at all. Never call <code>PlaceBlock</code> in a loop.
         </div>
-
         <h3>What BlockData does <em>not</em> carry</h3>
 
         <p>
@@ -1406,15 +1719,22 @@ block.TriangulationFlags = 0x21;</code></pre>
             API. If you need a face to have a rotated UV, you cannot get that from a
             plugin right now; see <a href="#limits">What you can't do</a>.
         </p>
+        <div class="infobox">
+            <span class="label">Exporters get a reduced BlockData</span>
+            The <code>BlockData</code> objects handed to an exporter through
+            <code>ExportScene</code> currently carry the face tiles and materials only.
+            <code>Vertices</code> is null and both flag bytes are 0, even for blocks that were
+            reshaped in the editor.
+        </div>
 
         <h2 id="svc-layer">15. Layer service <a class="editlink" href="#svc-layer">[link]</a></h2>
 
         <p>
-            Use this to add an entire new scene to the project in one call. This is
-            what importers use. It skips the undo stack on purpose, because a layer
-            with a hundred thousand blocks in it should not become one undo step.
+            Use this to list layers, switch between them, add an entire new scene in one call,
+            and remove layers. <code>AddLayer</code> is what importers use. It skips the undo stack
+            on purpose, because a layer with a hundred thousand blocks in it should not become one
+            undo step.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
@@ -1425,15 +1745,33 @@ block.TriangulationFlags = 0x21;</code></pre>
                 <td>How many layers are currently in the project.</td>
             </tr>
             <tr>
+                <td><code>Layers</code></td>
+                <td>A <code>LayerInfo</code> snapshot for every layer, in the editor's order.</td>
+            </tr>
+            <tr>
+                <td><code>GetLayer(int index)</code></td>
+                <td>The <code>LayerInfo</code> for one layer, or null if the index is out of range.</td>
+            </tr>
+            <tr>
                 <td><code>AddLayer(string name, IReadOnlyDictionary&lt;Vector3i, BlockData&gt; blocks)</code></td>
                 <td>Adds a new layer with the given blocks, makes it active, and returns its index.</td>
             </tr>
             <tr>
                 <td><code>SetActiveLayer(int index)</code></td>
-                <td>Switches the active layer. Pass -1 for "no active layer".</td>
+                <td>Switches the active layer to the one at that index.</td>
+            </tr>
+            <tr>
+                <td><code>RemoveLayer(int index)</code></td>
+                <td>Removes a layer. Returns false if the index is invalid or the layer cannot be removed. Does not go on the undo stack.</td>
             </tr>
         </table>
+        <pre><code>public sealed record LayerInfo(int Index, string Name, int BlockCount, bool Visible, bool Locked);</code></pre>
 
+        <p>
+            <code>LayerInfo</code> is a snapshot. It does not update when the layer changes, so
+            ask for a fresh one when you need current values. Indices shift when a layer is
+            removed, so do not keep an index around across <code>RemoveLayer</code> calls.
+        </p>
         <pre><code>var blocks = new Dictionary&lt;Vector3i, BlockData&gt;();
 foreach (var pos in positions)
     blocks[pos] = BlockData.Uniform(tile, materialId);
@@ -1449,24 +1787,23 @@ _ctx.Editor.RebuildMeshes();</code></pre>
             <code>RebuildMeshes</code> if you added more than one layer, or if you
             need the whole project rebuilt for some other reason.
         </div>
-
-        <h3>What AddLayer will not do</h3>
+        <h3>What AddLayer and RemoveLayer will not do</h3>
 
         <ul>
-            <li>It will not place the new layer under a folder. It always lands at the top of the tree.</li>
-            <li>It will not add the layer to the undo stack. See the note above.</li>
-            <li>It will not reject an empty <code>blocks</code> dictionary silently; it throws an <code>ArgumentException</code>. If you want an empty layer, create one through the UI instead.</li>
-            <li>It will not set a non-default offset or scale on the scene. Those stay at identity.</li>
+            <li>They will not add anything to the undo stack. A removed layer cannot be brought back with Ctrl+Z, so confirm with the user before you remove one.</li>
+            <li>AddLayer will not place the new layer under a folder. It always lands at the top of the tree.</li>
+            <li>AddLayer will not accept an empty <code>blocks</code> dictionary; it throws an <code>ArgumentException</code>. If you want an empty layer, create one through the UI instead.</li>
+            <li>AddLayer will not set a non-default offset or scale on the scene. Those stay at identity.</li>
+            <li>Neither call can rename a layer, create a folder or move a layer to a different place in the tree.</li>
         </ul>
 
         <h2 id="svc-material">16. Material service <a class="editlink" href="#svc-material">[link]</a></h2>
 
         <p>
-            Use this when you need to create a material from scratch. It handles
-            saving the PNG, uploading the texture, and registering the material all in
-            one shot.
+            Use this when you need to create a material from scratch, find out which materials exist, or
+            delete one you created. <code>CreateMaterial</code> handles saving the PNG, uploading the
+            texture, and registering the material all in one shot.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
@@ -1482,17 +1819,35 @@ _ctx.Editor.RebuildMeshes();</code></pre>
             </tr>
             <tr>
                 <td><code>CreateMaterial(string name, byte[] rgba, int width, int height, int tileSize)</code></td>
-                <td>Saves the pixels as a PNG in the project's Materials folder, uploads it, and registers a material. Returns its Guid.</td>
+                <td>Saves the pixels as a PNG in the project's Materials folder, uploads it, and registers a material. Returns its Guid. Names and file names are made unique for you.</td>
             </tr>
             <tr>
                 <td><code>GetMaterialName(Guid id)</code></td>
                 <td>The display name of a material, or null if the Guid is unknown.</td>
             </tr>
             <tr>
+                <td><code>GetAllMaterials()</code></td>
+                <td>A <code>MaterialInfo</code> for every registered material.</td>
+            </tr>
+            <tr>
+                <td><code>GetMaterial(Guid id)</code></td>
+                <td>The <code>MaterialInfo</code> for one material, or null if the Guid is unknown.</td>
+            </tr>
+            <tr>
+                <td><code>DeleteMaterial(Guid id)</code></td>
+                <td>Deletes a user-created material. Returns false for the built-in Default and Prototype materials, for unknown Guids, or if the deletion fails.</td>
+            </tr>
+            <tr>
                 <td><code>SavePng(byte[] rgba, int width, int height, string path)</code></td>
-                <td>Writes an RGBA buffer to a PNG file at an exact path.</td>
+                <td>Writes an RGBA buffer to a PNG file at an exact path. Creates the parent folder if needed.</td>
             </tr>
         </table>
+        <pre><code>public sealed record MaterialInfo(
+    Guid Id,
+    string Name,
+    int TileWidth,
+    int TileHeight,
+    bool SingleTexture);</code></pre>
 
         <pre><code>byte[] pixels = ...; // width * height * 4 bytes, RGBA order
 
@@ -1503,6 +1858,12 @@ Guid mat = _ctx.Materials.CreateMaterial(
     height,
     tileSize: 16);</code></pre>
 
+        <p>
+            <code>CreateMaterial</code> throws <code>ArgumentNullException</code> for a null
+            buffer, <code>ArgumentOutOfRangeException</code> for a non-positive size, and
+            <code>ArgumentException</code> if the buffer is smaller than
+            <code>width * height * 4</code> bytes.
+        </p>
         <div class="infobox warn">
             <span class="label">Main thread only</span>
             <code>CreateMaterial</code> talks to OpenGL, so you can only call it from
@@ -1510,32 +1871,15 @@ Guid mat = _ctx.Materials.CreateMaterial(
             the pixels there and then hop back to the main thread before creating the
             material.
         </div>
-
         <h3>What you can and can't do with materials</h3>
 
         <ul>
-            <li>
-                You <em>can</em> create a brand-new material and reference it from a
-                block you place.
-            </li>
-            <li>
-                You <em>can</em> ask for a material's display name by Guid.
-            </li>
-            <li>
-                You <em>can</em> save arbitrary RGBA data to disk as a PNG, which is
-                handy for a plugin's own cache files.
-            </li>
-            <li>
-                You <em>cannot</em> edit an existing material in place. There is no
-                "SetMaterialAtlas" or "RenameMaterial" on the plugin API. The
-                built-in Default and Prototype materials are also protected from
-                plugin-side modification, though nothing stops you from referencing
-                them from a new block.
-            </li>
-            <li>
-                You <em>cannot</em> delete a material. Deletion is only exposed in
-                the Material Editor window.
-            </li>
+            <li>You <em>can</em> create a brand-new material and reference it from a block you place.</li>
+            <li>You <em>can</em> list materials and read their name and tile size by Guid.</li>
+            <li>You <em>can</em> delete materials. Only delete materials your plugin created: other layers and blocks may still reference the others.</li>
+            <li>You <em>can</em> save arbitrary RGBA data to disk as a PNG, which is handy for a plugin's own cache files.</li>
+            <li>You <em>cannot</em> edit an existing material in place. There is no "SetMaterialAtlas" or "RenameMaterial" on the plugin API.</li>
+            <li>You <em>cannot</em> delete or modify the built-in Default and Prototype materials, though nothing stops you from referencing them from a new block.</li>
         </ul>
 
         <h2 id="svc-editor">17. Editor service <a class="editlink" href="#svc-editor">[link]</a></h2>
@@ -1543,7 +1887,6 @@ Guid mat = _ctx.Materials.CreateMaterial(
         <p>
             Small odds and ends about the current editor state.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
@@ -1562,38 +1905,59 @@ Guid mat = _ctx.Materials.CreateMaterial(
                 <td>True if a grid position is inside the project's world bounds.</td>
             </tr>
             <tr>
+                <td><code>WorldMin</code></td>
+                <td>Minimum project world bounds (inclusive).</td>
+            </tr>
+            <tr>
+                <td><code>WorldMax</code></td>
+                <td>Maximum project world bounds (inclusive).</td>
+            </tr>
+            <tr>
+                <td><code>CurrentMaterialChanged</code></td>
+                <td>Event. Fires after <code>CurrentMaterialId</code> changes. Carries the new Guid.</td>
+            </tr>
+            <tr>
+                <td><code>CurrentTileChanged</code></td>
+                <td>Event. Fires after <code>CurrentTile</code> changes. Carries the new tile.</td>
+            </tr>
+            <tr>
                 <td><code>RebuildMeshes()</code></td>
                 <td>Rebuilds every scene's chunk meshes right now.</td>
             </tr>
         </table>
-
         <p>
             The two setters are useful if you want to pre-select a tile or material
-            before the user paints. Most plugins leave them alone.
+            before the user paints. Most plugins leave them alone. The change events fire when
+            <em>you</em> change a value through this service.
         </p>
-
         <div class="infobox">
             <span class="label">Bounds are per-project</span>
-            The bounds <code>IsWithinBounds</code> checks against are the ones set in
+            The bounds <code>IsWithinBounds</code>, <code>WorldMin</code> and
+            <code>WorldMax</code> report are the ones set in
             the Project Settings tab (Min / Max). They are not the same as the visible
-            world border, though the world border draws them. Every block you place
-            through the Block service is checked against these bounds by the editor,
-            so if the user has set tight bounds you will get a lot of rejected
-            positions back. Check <code>IsWithinBounds</code> yourself if you want to
-            skip the rejections.
+            world border, though the world border draws them. If the user has set tight bounds, blocks
+            outside them may be rejected by the editor, so check
+            <code>IsWithinBounds</code> yourself if you want to skip the rejections, or clamp what
+            you generate to <code>WorldMin</code> and <code>WorldMax</code>.
         </div>
 
         <h2 id="svc-selection">18. Selection service <a class="editlink" href="#svc-selection">[link]</a></h2>
 
         <p>
-            Read and change the current block selection. Changes made here go on the
-            undo stack automatically.
+            Read and change the current block selection.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
                 <th>What it does</th>
+            </tr>
+            <tr>
+                <td><code>Count</code></td>
+                <td>Number of currently selected blocks.</td>
+            </tr>
+            <tr>
+                <td><code>Contains(Vector3i position)</code></td>
+                <td>True if the position is currently selected.</td>
             </tr>
             <tr>
                 <td><code>GetSelectedBlocks()</code></td>
@@ -1604,15 +1968,26 @@ Guid mat = _ctx.Materials.CreateMaterial(
                 <td>Replaces the current selection.</td>
             </tr>
             <tr>
+                <td><code>Add(Vector3i position)</code></td>
+                <td>Adds one position to the selection. Does nothing if it is already selected.</td>
+            </tr>
+            <tr>
+                <td><code>Remove(Vector3i position)</code></td>
+                <td>Removes one position from the selection. Does nothing if it was not selected.</td>
+            </tr>
+            <tr>
+                <td><code>Toggle(Vector3i position)</code></td>
+                <td>Adds the position if it is missing, removes it if it is present.</td>
+            </tr>
+            <tr>
                 <td><code>Clear()</code></td>
                 <td>Empties the selection.</td>
             </tr>
             <tr>
                 <td><code>SelectionChanged</code></td>
-                <td>Event. Fires whenever the selection changes.</td>
+                <td>Event. Fires whenever the selection changes. Carries the new set.</td>
             </tr>
         </table>
-
         <div class="infobox">
             <span class="label">What counts as "selected"</span>
             Selection is block-level. The editor's own Vertex/Edge/Face/Decal modes
@@ -1620,14 +1995,20 @@ Guid mat = _ctx.Materials.CreateMaterial(
             this service. If you need to know which vertices are selected in Vertex
             mode, you cannot get that from a plugin right now.
         </div>
+        <div class="infobox tip">
+            <span class="label">Copy before you change</span>
+            <code>GetSelectedBlocks</code> may return the editor's own set rather than a copy. If you
+            are going to change the selection while looping over it, copy it first
+            (<code>new HashSet&lt;Vector3i&gt;(Selection.GetSelectedBlocks())</code>).
+        </div>
 
         <h2 id="svc-undo">19. Undo service <a class="editlink" href="#svc-undo">[link]</a></h2>
 
         <p>
             Lets you wrap your own changes in a command so they show up in the undo
-            history like a normal editor action.
+            history like a normal editor action, group several commands into one entry, and trigger
+            undo and redo.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
@@ -1645,13 +2026,27 @@ Guid mat = _ctx.Materials.CreateMaterial(
                 <td><code>Redo()</code></td>
                 <td>Redoes the last undone command.</td>
             </tr>
+            <tr>
+                <td><code>BeginGroup(string description)</code></td>
+                <td>Returns an <code>IDisposable</code> scope. Commands executed until it is disposed become a single undo entry with the given description. Nested groups collapse into the outermost one.</td>
+            </tr>
+            <tr>
+                <td><code>IsExecuting</code></td>
+                <td>True while an undo or redo started through this service is in progress. Use it to avoid re-entrancy in your own event handlers.</td>
+            </tr>
+            <tr>
+                <td><code>UndoPerformed</code></td>
+                <td>Event. Fires after <code>Undo()</code> has run.</td>
+            </tr>
+            <tr>
+                <td><code>RedoPerformed</code></td>
+                <td>Event. Fires after <code>Redo()</code> has run.</td>
+            </tr>
         </table>
-
         <p>
             A custom command implements <code>IPluginCommand</code>. That interface
             has three members: a description, an Execute method, and an Undo method.
         </p>
-
         <pre><code>internal class MoveMyThingCommand : IPluginCommand
 {
     private readonly Vector3i _oldPos, _newPos;
@@ -1668,23 +2063,39 @@ Guid mat = _ctx.Materials.CreateMaterial(
 
     public void Execute()
     {
-        // Apply the change...
+        // Apply the change.
     }
 
     public void Undo()
     {
-        // ...and reverse it.
+        // and reverse it.
     }
 }</code></pre>
 
+        <h3>Grouping several changes</h3>
+
+        <pre><code>using (_ctx.Undo.BeginGroup("Build a wall"))
+{
+    _ctx.Undo.Execute(new PlaceRowCommand(...));
+    _ctx.Undo.Execute(new PlaceRowCommand(...));
+}
+// One entry called "Build a wall" is now on the stack.</code></pre>
+
+        <div class="infobox warn">
+            <span class="label">Commands in a group run when the group closes</span>
+            While a group is open, commands passed to <code>Undo.Execute</code> are collected, and they are
+            executed (in order) when the scope is disposed. Do not rely on a command's effect being visible
+            to code that runs inside the <code>using</code> block. If a group ends up with a single command,
+            it is pushed as that command; an empty group adds nothing.
+        </div>
         <div class="infobox tip">
             <span class="label">Simpler alternative</span>
-            For most plugins you do not need a custom command at all. The Block and
-            Selection services already push undo entries for you. Only write a command
+            For most plugins you do not need a custom command at all. The Block service
+            already pushes undo entries for you, and <code>PlaceBlocks</code> /
+            <code>RemoveBlocks</code> give you grouped entries. Only write a command
             when you are doing something the editor does not already have a service
             for.
         </div>
-
         <div class="infobox warn">
             <span class="label">Execute is called twice</span>
             The editor calls your command's <code>Execute</code> the first time it is
@@ -1699,7 +2110,6 @@ Guid mat = _ctx.Materials.CreateMaterial(
         <p>
             Tells you when something changes in the project.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Event</th>
@@ -1707,7 +2117,7 @@ Guid mat = _ctx.Materials.CreateMaterial(
             </tr>
             <tr>
                 <td><code>BlockPlaced</code></td>
-                <td>A block appears at a position. Carries <code>BlockChangedEventArgs</code>.</td>
+                <td>A block exists at a position after a change. Carries <code>BlockChangedEventArgs</code>.</td>
             </tr>
             <tr>
                 <td><code>BlockRemoved</code></td>
@@ -1717,21 +2127,39 @@ Guid mat = _ctx.Materials.CreateMaterial(
                 <td><code>ActiveSceneChanged</code></td>
                 <td>The user switched to a different layer. Carries <code>ActiveSceneChangedEventArgs</code>.</td>
             </tr>
+            <tr>
+                <td><code>LayerAdded</code></td>
+                <td>A layer was added through <code>Layers.AddLayer</code>. The argument is the new layer index.</td>
+            </tr>
+            <tr>
+                <td><code>LayerRemoved</code></td>
+                <td>A layer was removed through <code>Layers.RemoveLayer</code>. The argument is the former layer index.</td>
+            </tr>
         </table>
-
         <p>
             The BlockPlaced and BlockRemoved arguments both carry a scene name and a
             grid position. If you need the block itself, call
             <code>Blocks.GetBlock(pos)</code> inside the handler.
         </p>
-
+        <div class="infobox">
+            <span class="label">"Placed" also means "changed"</span>
+            <code>BlockPlaced</code> fires whenever a block is changed and still exists afterwards. That
+            includes repainting or reshaping an existing block, not only putting a block into an
+            empty cell. <code>BlockRemoved</code> fires when the position no longer holds a block.
+        </div>
+        <div class="infobox">
+            <span class="label">Layer events come from the Layer service</span>
+            In the current editor, <code>LayerAdded</code> and <code>LayerRemoved</code> fire for layers that
+            your plugin adds or removes through <code>ILayerService</code>. Layers the user creates or
+            deletes in the UI do not raise them. To notice those, watch <code>ActiveSceneChanged</code>
+            or compare <code>Layers.LayerCount</code> when you need it.
+        </div>
         <div class="infobox">
             <span class="label">Cleanup</span>
             You do not have to unsubscribe from these. The context tracks them for
             you. But if you subscribe to anything else, remember to unsubscribe in
             <code>Shutdown</code>.
         </div>
-
         <div class="infobox warn">
             <span class="label">These fire per block</span>
             A batch of ten thousand block placements will fire ten thousand
@@ -1755,7 +2183,7 @@ Guid mat = _ctx.Materials.CreateMaterial(
             </tr>
             <tr>
                 <td><code>AddRenderPass(IPluginRenderPass pass)</code></td>
-                <td>Adds a pass to the pipeline.</td>
+                <td>Adds a pass to the pipeline. Returns an <code>IDisposable</code>; dispose it to remove the pass again.</td>
             </tr>
             <tr>
                 <td><code>RemoveRenderPass(IPluginRenderPass pass)</code></td>
@@ -1766,8 +2194,11 @@ Guid mat = _ctx.Materials.CreateMaterial(
         <p>
             A pass implements <code>IPluginRenderPass</code>. It has two methods:
             <code>Update(float deltaTime)</code> and
-            <code>Render(IPluginRenderContext context)</code>. The context carries the
-            current view and projection matrices plus the screen size.
+            <code>Render(IPluginRenderContext context)</code>. There is also an
+            <code>Update(TimeSpan)</code> overload with a default implementation that forwards to
+            the float version, so you only ever need to write the float one. The context carries the
+            current view and projection matrices, the screen size, and the lighting context used for the
+            frame.
         </p>
 
         <p>
@@ -1816,7 +2247,8 @@ Guid mat = _ctx.Materials.CreateMaterial(
 
         <p>
             The service also exposes <code>Current</code>, which returns the lighting
-            context used by the most recent frame.
+            context used by the most recent frame. If the lighting step has not run yet, you get a
+            fresh, empty <code>LightingContext</code> with default values.
         </p>
 
         <div class="infobox warn">
@@ -1861,11 +2293,11 @@ Guid mat = _ctx.Materials.CreateMaterial(
             </tr>
             <tr>
                 <td><code>AddOverlayRenderer(IPluginOverlayRenderer r)</code></td>
-                <td>Adds a renderer to the end of the overlay stack.</td>
+                <td>Adds a renderer to the end of the overlay stack. Returns an <code>IDisposable</code>; dispose it to remove the renderer.</td>
             </tr>
             <tr>
                 <td><code>InsertOverlayRenderer(int index, IPluginOverlayRenderer r)</code></td>
-                <td>Adds a renderer at a specific position in the stack.</td>
+                <td>Adds a renderer at a specific position in the stack. Returns an <code>IDisposable</code>.</td>
             </tr>
             <tr>
                 <td><code>RemoveOverlayRenderer(IPluginOverlayRenderer r)</code></td>
@@ -1950,15 +2382,19 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             </tr>
             <tr>
                 <td><code>AddMenuBarItem(string label, Action action)</code></td>
-                <td>Adds an item under the Plugins menu.</td>
+                <td>Adds an item under the Plugins menu. Returns an <code>IDisposable</code>; dispose it to remove the item.</td>
             </tr>
             <tr>
                 <td><code>AddWindow(string title, Action drawContent, bool? open = null)</code></td>
-                <td>Registers a dockable window. Pass <code>true</code> for open to open it immediately.</td>
+                <td>Registers a dockable window. Pass <code>true</code> for open to open it immediately. Returns an <code>IDisposable</code>; dispose it to remove the window.</td>
             </tr>
             <tr>
                 <td><code>RemoveWindow(string title)</code></td>
                 <td>Removes a window you added earlier. Returns true if it was found.</td>
+            </tr>
+            <tr>
+                <td><code>IsWindowOpen(string title)</code></td>
+                <td>True if the named window (one of yours) is currently open.</td>
             </tr>
         </table>
 
@@ -1979,6 +2415,13 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             Your draw action runs on every frame. If it is slow, the entire editor
             gets slow. Cache things, avoid allocations, and do not do file I/O from
             inside a draw.
+        </div>
+
+        <div class="infobox">
+            <span class="label">Exceptions in a draw callback</span>
+            If your draw action throws, the editor catches it and shows the plugin name and the exception
+            message inside your window instead of crashing. Fix the error and the window recovers on its own
+            on the next frame.
         </div>
 
         <div class="infobox warn">
@@ -2048,6 +2491,10 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
                 <td>Raw key check, bypassing the action system.</td>
             </tr>
             <tr>
+                <td><code>KeyPressed</code> / <code>KeyReleased</code></td>
+                <td>Events. Fire when any key goes down or up. Carry the <code>Keys</code> value.</td>
+            </tr>
+            <tr>
                 <td><code>IsKeyHeld(Keys key)</code></td>
                 <td>Raw key held check.</td>
             </tr>
@@ -2066,6 +2513,14 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             <tr>
                 <td><code>IsMouseButtonReleased(MouseButton b)</code></td>
                 <td>Raw mouse button released check.</td>
+            </tr>
+            <tr>
+                <td><code>MouseButtonPressed</code> / <code>MouseButtonReleased</code></td>
+                <td>Events. Fire when a mouse button goes down or up. Carry the <code>MouseButton</code>.</td>
+            </tr>
+            <tr>
+                <td><code>IsMouseOverUi</code></td>
+                <td>True while the cursor is over an ImGui window or menu. Check it before reacting to a click in the 3D view, so you do not trigger things when the user is clicking a panel.</td>
             </tr>
             <tr>
                 <td><code>MousePosition</code></td>
@@ -2087,7 +2542,8 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
 
         <p>
             Actions are better than raw keys whenever possible. It costs you nothing
-            and users can rebind them.
+            and users can rebind them. Actions you register are removed again when your plugin is
+            disabled.
         </p>
 
         <div class="infobox tip">
@@ -2102,25 +2558,53 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
         <p>
             Prints a message to the on-screen toast and to the console window.
         </p>
-
         <table class="wikitable">
             <tr>
-                <th>Method</th>
+                <th>Member</th>
                 <th>What it does</th>
             </tr>
-            <tr><td><code>Info(string message)</code></td><td>Normal message. White text.</td></tr>
-            <tr><td><code>Warning(string message)</code></td><td>Yellow text.</td></tr>
-            <tr><td><code>Error(string message)</code></td><td>Red text. Also shows an error toast.</td></tr>
-            <tr><td><code>Debug(string message)</code></td><td>Cyan text. Suppressed by default in the toast list, but always appears in the console.</td></tr>
+            <tr>
+                <td><code>Info(string message)</code></td>
+                <td>Normal message. White text.</td>
+            </tr>
+            <tr>
+                <td><code>Warning(string message)</code></td>
+                <td>Yellow text.</td>
+            </tr>
+            <tr>
+                <td><code>Error(string message)</code></td>
+                <td>Red text. Also shows an error toast.</td>
+            </tr>
+            <tr>
+                <td><code>Debug(string message)</code></td>
+                <td>Cyan text. Suppressed by default in the toast list, but always appears in the console.</td>
+            </tr>
+            <tr>
+                <td><code>Log(LogLevel level, string message)</code></td>
+                <td>Logs at a level you choose. <code>Trace</code> and <code>Debug</code> map to Debug, <code>Info</code> to Info, <code>Warning</code> to Warning, and <code>Error</code> and <code>Critical</code> to Error. Messages below <code>MinimumLevel</code> are dropped.</td>
+            </tr>
+            <tr>
+                <td><code>MinimumLevel</code></td>
+                <td>Read or write. Defaults to <code>Info</code>. Only affects calls to <code>Log(level, message)</code>.</td>
+            </tr>
         </table>
+        <pre><code>public enum LogLevel { Trace = 0, Debug = 1, Info = 2, Warning = 3, Error = 4, Critical = 5 }</code></pre>
 
         <p>
-            Messages get tagged with the category they came from. The user can turn
+            Messages get tagged with the plugin they came from. The user can turn
             off toasts per category in Settings under Notifications. Errors are the
             one category you should be careful with; every plugin uses them, so too
             many will annoy people.
         </p>
-
+        <div class="infobox tip">
+            <span class="label">MinimumLevel is a filter for Log() only</span>
+            <code>Info</code>, <code>Warning</code>, <code>Error</code> and <code>Debug</code> always go
+            through. <code>MinimumLevel</code> is only checked when you use
+            <code>Log(level, message)</code>. That makes it convenient for a verbose
+            logging switch in your own code: route chatty messages through
+            <code>Log(LogLevel.Trace, ...)</code> and raise or lower
+            <code>MinimumLevel</code> instead of editing every call site.
+        </div>
         <div class="infobox">
             <span class="label">Two surfaces</span>
             Every log call goes to two places: the toast list in the corner of the
@@ -2135,7 +2619,6 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
         <p>
             Adds items to the File &gt; Import and File &gt; Export menus.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Method</th>
@@ -2143,40 +2626,61 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             </tr>
             <tr>
                 <td><code>RegisterImporter(IImporter importer)</code></td>
-                <td>Adds a new entry under File &gt; Import.</td>
+                <td>Adds a new entry under File &gt; Import. Returns an <code>IDisposable</code>; dispose it to unregister.</td>
             </tr>
             <tr>
                 <td><code>RegisterExporter(IExporter exporter)</code></td>
-                <td>Adds a new entry under File &gt; Export as.</td>
+                <td>Adds a new entry under File &gt; Export as. Returns an <code>IDisposable</code>; dispose it to unregister.</td>
             </tr>
         </table>
-
         <p>
             An importer implements <code>IImporter</code>. That interface has a
-            display name, a list of file extensions, and an <code>Import</code>
-            method. When the user picks your importer from the menu, the editor opens
+            display name, a list of file extensions, an <code>Import</code> method, and an
+            <code>ImportAsync</code> method whose default implementation simply calls
+            <code>Import</code>. When the user picks your importer from the menu, the editor opens
             a file dialog filtered to your extensions, then hands you the chosen file
             along with an <code>IImportContext</code>.
         </p>
-
         <p>
             An exporter implements <code>IExporter</code>, which works the same way
-            but hands you the current scene contents in an
-            <code>IExportContext</code>.
+            (<code>Export</code> plus a default <code>ExportAsync</code>) but hands you the current
+            scene contents in an <code>IExportContext</code>.
         </p>
+        <h3>The contexts</h3>
 
+        <table class="wikitable">
+            <tr>
+                <th>Context</th>
+                <th>Members</th>
+            </tr>
+            <tr>
+                <td><code>IImportContext</code></td>
+                <td><code>Blocks</code>, <code>Layers</code>, <code>Editor</code>, <code>Materials</code>, <code>Log</code>, and <code>TargetSceneName</code>. The services are the same ones you get from the plugin context. <code>TargetSceneName</code> is currently always null.</td>
+            </tr>
+            <tr>
+                <td><code>IExportContext</code></td>
+                <td><code>Scenes</code> (a list of <code>ExportScene</code>) and <code>Log</code>.</td>
+            </tr>
+        </table>
         <div class="infobox tip">
             <span class="label">Multi-extension formats</span>
             If your importer accepts more than one extension (say .obj and .fbx), just
             list them all. The editor builds the file dialog filter for you.
         </div>
-
+        <div class="infobox tip">
+            <span class="label">Large imports</span>
+            An importer that creates a lot of geometry should build a dictionary and call
+            <code>context.Layers.AddLayer</code> once, followed by one
+            <code>context.Editor.RebuildMeshes()</code> if it created several layers. Placing blocks
+            one at a time through <code>context.Blocks</code> fills the undo stack.
+        </div>
         <div class="infobox warn">
             <span class="label">Export context is a snapshot</span>
             The export context hands you an <code>ExportScene</code> list that was
             captured at the moment the export started. Do not assume the underlying
             scene will stay still while you work; do not hold onto the snapshot past
-            the end of the call either.
+            the end of the call either. Each block carries its face tiles and materials; custom
+            corner vertices are not included in the snapshot.
         </div>
 
         <h2 id="svc-assets">28. Assets and file dialogs <a class="editlink" href="#svc-assets">[link]</a></h2>
@@ -2184,7 +2688,6 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
         <p>
             Small helper for finding files and asking the user to pick one.
         </p>
-
         <table class="wikitable">
             <tr>
                 <th>Member</th>
@@ -2192,34 +2695,489 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             </tr>
             <tr>
                 <td><code>GetAssetPath(string relativePath)</code></td>
-                <td>Absolute path inside the editor's Assets folder. Creates missing folders.</td>
+                <td>Absolute path inside the editor's Assets folder (under the writable data folder). The folders are not created for you; create them yourself before writing.</td>
             </tr>
             <tr>
                 <td><code>GetMaterialsFolder()</code></td>
-                <td>Absolute path to the project's Materials folder.</td>
+                <td>Absolute path to the Materials folder inside Assets.</td>
+            </tr>
+            <tr>
+                <td><code>OpenFileDialogAsync(string filter, CancellationToken ct = default)</code></td>
+                <td>Shows the OS file picker. Returns the chosen path, or null if the user cancelled.</td>
+            </tr>
+            <tr>
+                <td><code>SaveFileDialogAsync(string filter, string defaultFileName, CancellationToken ct = default)</code></td>
+                <td>Intended to show a save-file picker. <strong>Not supported by the current editor</strong>: it shows a warning and returns null.</td>
+            </tr>
+            <tr>
+                <td><code>OpenFolderDialogAsync(CancellationToken ct = default)</code></td>
+                <td>Intended to show a folder picker. <strong>Not supported by the current editor</strong>: it shows a warning and returns null.</td>
             </tr>
             <tr>
                 <td><code>OpenFileDialog(string filter, Action&lt;string?&gt; onResult)</code></td>
-                <td>Shows the OS file picker. The callback receives the chosen path, or null if the user cancelled.</td>
+                <td>Callback version of the file picker, kept for older plugins. Prefer <code>OpenFileDialogAsync</code>.</td>
             </tr>
         </table>
-
         <p>
             The filter string follows the standard pattern:
             <code>Description (*.ext)|*.ext</code>. Multiple extensions go in one
             entry, separated by semicolons:
             <code>Models (*.obj;*.fbx)|*.obj;*.fbx</code>.
         </p>
+        <pre><code>string? path = await _ctx.Assets.OpenFileDialogAsync("Models (*.obj;*.fbx)|*.obj;*.fbx");
+if (path == null) return; // cancelled
+
+// Decode on this background-friendly continuation...
+var data = await File.ReadAllBytesAsync(path);
+// ...but come back to the main thread before touching the editor or OpenGL.</code></pre>
 
         <div class="infobox">
-            <span class="label">Callback is on the main thread</span>
-            Even though the file dialog itself runs on a background thread (because
-            that is how the OS file picker works), the callback is marshalled back
-            to the main thread before it fires. You can safely touch the context
-            from inside it.
+            <span class="label">Threads and continuations</span>
+            The file dialog itself runs on a background thread because that is how the OS file
+            picker works. The callback form (<code>OpenFileDialog</code>) is marshalled back to the main thread
+            before it fires, so you can safely touch the context from inside it. The task form completes asynchronously,
+            so code after an <code>await</code> may run on a thread-pool thread.
+            If you use <code>await</code>, hand the result back to the main thread (for example by storing it
+            in a field and applying it from a per-frame callback or a menu action) before calling services
+            that touch the editor or OpenGL.
+        </div>
+        <div class="infobox">
+            <span class="label">Cancellation</span>
+            Passing a cancelled token cancels the returned task. If the token is cancelled while the dialog is
+            open, the task is cancelled; the OS dialog itself stays on screen until the user closes it.
         </div>
 
-        <h2 id="practices">29. Best practices <a class="editlink" href="#practices">[link]</a></h2>
+        <h2 id="svc-modifier">29. Modifier service <a class="editlink" href="#svc-modifier">[link]</a></h2>
+
+        <p>
+            A <strong>modifier</strong> is a non-destructive operation on the shape of a layer: bend it,
+            twist it, add noise, smooth it, remesh it. Every layer has a <strong>modifier stack</strong>.
+            The editor keeps the original ("base") geometry, runs the modifiers in order on a working copy,
+            and shows the result. Change a parameter, add a block, or reorder the stack and the result is
+            recomputed from the base. The user can also <em>apply</em> the stack, which bakes the result into the
+            layer permanently.
+        </p>
+        <p>
+            Plugins can add new modifier types. Once registered, a type shows up in the Add Modifier menu next to
+            the built-in ones (Twist, Bend, Smooth, Inflate, and so on), in the category you choose.
+        </p>
+        <table class="wikitable">
+            <tr>
+                <th>Member</th>
+                <th>What it does</th>
+            </tr>
+            <tr>
+                <td><code>Register&lt;TModifier&gt;()</code></td>
+                <td>Registers a modifier class that has a public parameterless constructor. Reads its name, icon, category and so on from a throwaway instance. Returns false if the <code>TypeId</code> is already taken.</td>
+            </tr>
+            <tr>
+                <td><code>Register(typeId, name, description, icon, category, sortOrder, factory)</code></td>
+                <td>Registers with an explicit factory. Use it when the class has no parameterless constructor or the factory needs to capture something.</td>
+            </tr>
+            <tr>
+                <td><code>Register(ModifierRegistration registration)</code></td>
+                <td>Same thing with all the values in one record.</td>
+            </tr>
+            <tr>
+                <td><code>IsRegistered(string typeId)</code></td>
+                <td>True if a modifier with that <code>TypeId</code> exists (built-in or from any plugin).</td>
+            </tr>
+            <tr>
+                <td><code>Unregister(string typeId)</code></td>
+                <td>Removes a modifier type that <em>your</em> plugin registered. Built-ins and other plugins' modifiers cannot be removed this way.</td>
+            </tr>
+            <tr>
+                <td><code>Get(string typeId)</code></td>
+                <td>The <code>ModifierDescriptor</code> for a type, or null.</td>
+            </tr>
+            <tr>
+                <td><code>All</code></td>
+                <td>Every registered modifier type, built-in and plugin.</td>
+            </tr>
+            <tr>
+                <td><code>GetByCategory(string category)</code></td>
+                <td>Descriptors in one category. The string is the <code>ModifierCategory</code> name, compared without regard to case.</td>
+            </tr>
+            <tr>
+                <td><code>GetCategories()</code></td>
+                <td>The category names that currently have at least one modifier.</td>
+            </tr>
+            <tr>
+                <td><code>Registered / Unregistered</code></td>
+                <td>Events. Fire after a modifier type is registered or removed through your context. Carry the descriptor, or the <code>TypeId</code>.</td>
+            </tr>
+        </table>
+        <h3>A complete modifier</h3>
+
+        <p>
+            Derive from <code>LayerModifier</code>. Six members are required: <code>TypeId</code>,
+            <code>Name</code>, <code>Description</code>, <code>Apply</code>, <code>DrawParametersUI</code>
+            and <code>Clone</code>. Everything else is optional.
+        </p>
+        <pre><code>using ChunkJunk.Modifiers;
+using ImGuiNET;
+using OpenTK.Mathematics;
+
+public sealed class SquashModifier : LayerModifier
+{
+    // Identity. TypeId is saved in project files, so never change it.
+    public override string TypeId =&gt; "myplugin.squash";
+    public override string Name =&gt; "Squash";
+    public override string Description =&gt; "Flattens the layer toward its lowest point.";
+    public override ModifierCategory Category =&gt; ModifierCategory.Deformation;
+
+    // Parameters. Every setter calls MarkChanged() so the stack re-applies.
+    private float _amount = 0.5f;
+    public float Amount
+    {
+        get =&gt; _amount;
+        set
+        {
+            value = Math.Clamp(value, 0f, 1f);
+            if (_amount == value) return;
+            _amount = value;
+            MarkChanged();
+        }
+    }
+
+    // The work. Read and write context.WorkingVertices, nothing else.
+    public override void Apply(ModifierContext context)
+    {
+        var (min, _) = ModifierUtils.ComputeWorldBounds(context);
+        float floor = min.Y;
+
+        foreach (var (blockPos, verts) in context.WorkingVertices)
+        {
+            for (int i = 0; i &lt; verts.Length; i++)
+            {
+                Vector3 world = context.GetWorldPosition(blockPos, verts[i]);
+                world.Y = floor + (world.Y - floor) * (1f - _amount);
+                verts[i] = context.GetLocalPosition(blockPos, world);
+            }
+        }
+    }
+
+    // The parameter panel. Return true when something changed.
+    public override bool DrawParametersUI()
+    {
+        float amount = Amount;
+        if (ImGui.SliderFloat("Amount", ref amount, 0f, 1f))
+        {
+            Amount = amount;
+            return true;
+        }
+        return false;
+    }
+
+    // Saving and loading.
+    public override void WriteState(ModifierState state) =&gt; state.Set("amount", _amount);
+    public override void ReadState(ModifierState state) =&gt; Amount = state.GetFloat("amount", 0.5f);
+
+    // The editor calls this whenever it needs an independent copy of the modifier.
+    public override LayerModifier Clone() =&gt; new SquashModifier
+    {
+        _amount = _amount,
+        Enabled = Enabled,
+        Weight = Weight,
+    };
+}</code></pre>
+
+        <p>
+            Register it from your plugin:
+        </p>
+        <pre><code>public void Initialize(IPluginContext context)
+{
+    context.Modifiers.Register&lt;SquashModifier&gt;();
+}</code></pre>
+
+        <h3>What you override</h3>
+
+        <table class="wikitable">
+            <tr>
+                <th>Member</th>
+                <th>Required</th>
+                <th>Meaning</th>
+            </tr>
+            <tr>
+                <td><code>TypeId</code></td>
+                <td>yes</td>
+                <td>Stable identifier used in project files and by the registry. Convention: <code>&lt;yourpluginname&gt;.&lt;name&gt;</code>, all lower case. <strong>Never change it</strong> once someone could have saved a project with it. Comparison is case-insensitive.</td>
+            </tr>
+            <tr>
+                <td><code>Name</code></td>
+                <td>yes</td>
+                <td>Display name in the menu and on the modifier's header.</td>
+            </tr>
+            <tr>
+                <td><code>Description</code></td>
+                <td>yes</td>
+                <td>Tooltip text.</td>
+            </tr>
+            <tr>
+                <td><code>Apply(ModifierContext)</code></td>
+                <td>yes</td>
+                <td>The actual work. See below.</td>
+            </tr>
+            <tr>
+                <td><code>DrawParametersUI()</code></td>
+                <td>yes</td>
+                <td>Draws your parameters with ImGui inside the modifier's panel. Return true if the user changed something.</td>
+            </tr>
+            <tr>
+                <td><code>Clone()</code></td>
+                <td>yes</td>
+                <td>Returns an independent copy with the same parameters. Copy <code>Enabled</code> and <code>Weight</code> too. <code>Id</code> is created fresh for every instance.</td>
+            </tr>
+            <tr>
+                <td><code>Icon</code></td>
+                <td>no</td>
+                <td>A Codicon / Material icon glyph shown in the menu. Default: none.</td>
+            </tr>
+            <tr>
+                <td><code>Category</code></td>
+                <td>no</td>
+                <td>Menu group. Default: <code>ModifierCategory.Plugin</code>.</td>
+            </tr>
+            <tr>
+                <td><code>SortOrder</code></td>
+                <td>no</td>
+                <td>Lower runs earlier in the menu within a category. Default: 0.</td>
+            </tr>
+            <tr>
+                <td><code>IsBlockLocal</code></td>
+                <td>no</td>
+                <td>Return true if the result for a block depends <em>only</em> on that block (like a per-block jitter). The editor can then re-apply just the blocks that changed. Leave it false (the default) if you look at neighbours or at the layer as a whole (bounds, bend around the layer centre, smoothing). Default: false.</td>
+            </tr>
+            <tr>
+                <td><code>IsAppliable</code></td>
+                <td>no</td>
+                <td>Whether "Apply All" may bake this modifier into the layer. Default: true.</td>
+            </tr>
+            <tr>
+                <td><code>RequiresFaceData</code></td>
+                <td>no</td>
+                <td>Return true if you read the source face textures through <code>context.GetSourceFace</code>. The editor only takes the face snapshot when an enabled modifier asks for it. Default: false.</td>
+            </tr>
+            <tr>
+                <td><code>WriteState / ReadState</code></td>
+                <td>no</td>
+                <td>Save and restore your parameters. See below.</td>
+            </tr>
+            <tr>
+                <td><code>Enabled, Weight</code></td>
+                <td>built in</td>
+                <td>Provided by the base class. See below.</td>
+            </tr>
+            <tr>
+                <td><code>MarkChanged()</code></td>
+                <td>built in</td>
+                <td>Call it from your parameter setters. It tells the editor to re-apply the stack.</td>
+            </tr>
+        </table>
+        <h3>The ModifierContext</h3>
+
+        <p>
+            <code>Apply</code> receives a <code>ModifierContext</code>. It is a plain data snapshot. It has
+            <em>no</em> reference to the scene, the mesh system or OpenGL, on purpose.
+        </p>
+        <table class="wikitable">
+            <tr>
+                <th>Member</th>
+                <th>What it is</th>
+            </tr>
+            <tr>
+                <td><code>WorkingVertices</code></td>
+                <td><code>Dictionary&lt;Vector3i, Vector3[]&gt;</code>. The geometry the modifier chain is building, one vertex array per block position. <strong>Read and modify this.</strong> Changes are visible to the modifiers after yours.</td>
+            </tr>
+            <tr>
+                <td><code>BaseVertices</code></td>
+                <td>The vertices as they were before any modifier ran. Read only. Useful when you want "the original shape" regardless of earlier modifiers.</td>
+            </tr>
+            <tr>
+                <td><code>Offset, Scale</code></td>
+                <td>The layer's world offset and scale.</td>
+            </tr>
+            <tr>
+                <td><code>LocalToWorld / WorldToLocal</code></td>
+                <td>Convert between the layer's local grid space and world space.</td>
+            </tr>
+            <tr>
+                <td><code>GetWorldPosition(blockPos, local)</code></td>
+                <td>Turns a block-local vertex into a world position (adds the block position, then applies scale and offset).</td>
+            </tr>
+            <tr>
+                <td><code>GetLocalPosition(blockPos, world)</code></td>
+                <td>The reverse: a world position back into a block-local vertex.</td>
+            </tr>
+            <tr>
+                <td><code>SourceFaces</code></td>
+                <td>Per-block face tile and material snapshot, or null unless an enabled modifier has <code>RequiresFaceData</code>. Index with <code>(int)BlockFace</code>.</td>
+            </tr>
+            <tr>
+                <td><code>GetSourceFace(pos, faceIndex)</code></td>
+                <td>The face tile and material of a block as of this point in the chain: faces written by an earlier modifier win over the base snapshot. Returns a <code>FaceSource?</code>.</td>
+            </tr>
+            <tr>
+                <td><code>WorkingFaces</code></td>
+                <td>Per-block face lists that the chain wants committed. Only filled by modifiers that rebuild topology.</td>
+            </tr>
+            <tr>
+                <td><code>SetFaces(pos, faces) / ClearFaces(pos)</code></td>
+                <td>Write or discard a block's face list.</td>
+            </tr>
+        </table>
+        <h3>How vertices are laid out</h3>
+
+        <p>
+            For an ordinary block, the vertex array has exactly eight entries. Index <code>i</code> is the
+            corner at offset <code>(i &amp; 1, (i &gt;&gt; 1) &amp; 1, (i &gt;&gt; 2) &amp; 1)</code> inside the block,
+            so index 0 is <code>(0,0,0)</code> and index 7 is <code>(1,1,1)</code>. Vertices are stored
+            <em>block-local</em>: the block position is not included. That is why you convert with
+            <code>GetWorldPosition</code> / <code>GetLocalPosition</code> instead of using the numbers directly.
+        </p>
+        <div class="infobox warn">
+            <span class="label">Do not assume eight vertices</span>
+            Modifiers are stacked, and some of them replace the geometry of a block with something else: a
+            subdivided block has more than eight vertices, and a remeshing modifier such as Marching Cubes
+            stores free-form triangle meshes in the blocks and collapses unused blocks to a single point.
+            Write your loops over <code>verts.Length</code> and never over a hard-coded 8. A block whose
+            vertices all sit at one point is "empty" and should usually be skipped.
+        </div>
+        <div class="infobox">
+            <span class="label">Faces describe the vertex array</span>
+            If you replace a block's vertex array with one of a different length, also provide matching faces with
+            <code>context.SetFaces</code>, because face lists store indices into the vertex array. If you only move
+            vertices and keep the array length, you do not touch faces at all.
+        </div>
+        <h3>Enabled and Weight</h3>
+
+        <ul>
+            <li><strong><code>Enabled</code></strong>. A disabled modifier is skipped. Do not check it inside <code>Apply</code>.</li>
+            <li><strong><code>Weight</code></strong> (-1 to 1, default 1). The editor applies it for you: it runs your <code>Apply</code>, then blends each block's vertices between the "before" and "after" positions by the weight, so a weight of 0.5 gives half the effect. You do not need to implement weight yourself.</li>
+            <li>Weight blends vertex <em>positions</em> only. Faces are not blended, and a block whose vertex array changed length cannot be blended, so modifiers that rebuild topology effectively ignore the weight.</li>
+        </ul>
+        <h3>Saving and loading parameters</h3>
+
+        <p>
+            Parameters are saved with the project as a small JSON object per modifier, written by
+            <code>WriteState</code> and read back by <code>ReadState</code> on a fresh instance created from your
+            registered factory. <code>ModifierState</code> is the bag you use for both.
+        </p>
+        <table class="wikitable">
+            <tr>
+                <th>Writers</th>
+                <th>Readers</th>
+            </tr>
+            <tr>
+                <td><code>Set(string key, float / int / bool / string value)</code></td>
+                <td><code>GetFloat / GetInt / GetBool / GetString(key, fallback)</code></td>
+            </tr>
+            <tr>
+                <td><code>Set(string key, Vector3 value)</code></td>
+                <td><code>GetVector3(key, fallback)</code></td>
+            </tr>
+            <tr>
+                <td><code>Set&lt;TEnum&gt;(string key, TEnum value)</code> (stored by name)</td>
+                <td><code>GetEnum&lt;TEnum&gt;(key, fallback)</code></td>
+            </tr>
+        </table>
+        <ul>
+            <li>Always pass a sensible <code>fallback</code> to the readers and clamp the values you read. Old projects and projects written by an older version of your plugin will not have keys you added later.</li>
+            <li>Enums are saved by <em>name</em>. Renaming an enum member breaks old projects. Adding new members is safe.</li>
+            <li>Call the property setters (or clamp yourself) in <code>ReadState</code> so bad values cannot get in.</li>
+        </ul>
+        <h3>When your plugin is disabled</h3>
+
+        <p>
+            When your plugin is disabled, or fails to load, the modifiers of your types that already exist in
+            projects are not deleted. Each one is replaced in its stack by a <strong>disabled placeholder</strong>
+            (shown with a warning icon and the text that the plugin is not enabled). The placeholder keeps the
+            <code>TypeId</code>, name, enabled flag, weight and the saved state from <code>WriteState</code>, and
+            has no effect on the geometry. When the plugin is enabled again, the placeholders are turned back into
+            real instances of your class by calling your factory and then <code>ReadState</code> with the preserved
+            state. This works through <code>WriteState</code> and <code>ReadState</code>, which makes
+            them the part of a modifier you really should get right.
+        </p>
+        <h3>Rules for Apply</h3>
+
+        <ul>
+            <li><strong>Pure and fast.</strong> The stack re-applies whenever any parameter, modifier or block changes, which can be many times per second while the user drags a slider or paints. Make the same input give the same output, allocate sparingly, and never do file or network I/O.</li>
+            <li><strong>No hidden state.</strong> Do not keep results in static fields and do not assume <code>Apply</code> runs once. It can run many times, in any order relative to other layers, and on copies made with <code>Clone</code>.</li>
+            <li><strong>Main thread.</strong> Plugin modifiers are computed on the main thread together with the rest of the stack. Do not touch OpenGL or ImGui from <code>Apply</code>. ImGui belongs in <code>DrawParametersUI</code>.</li>
+            <li><strong>Only the context.</strong> Read and write the context and your own parameters. There is no scene access from a modifier, and a modifier cannot place or remove blocks. If you need to change which blocks exist, that is a job for the Block or Layer service instead.</li>
+            <li><strong>Be tolerant.</strong> Handle empty dictionaries, blocks with unusual vertex counts, and collapsed blocks without throwing. An exception in <code>Apply</code> should never be the way the user finds out about a strange layer.</li>
+        </ul>
+        <h3>Categories and helpers</h3>
+
+        <table class="wikitable">
+            <tr>
+                <th>ModifierCategory</th>
+                <th>Typical use</th>
+            </tr>
+            <tr>
+                <td><code>Deformation</code></td>
+                <td>Bend, twist, taper, skew, wave: change the shape.</td>
+            </tr>
+            <tr>
+                <td><code>Noise</code></td>
+                <td>Random or procedural displacement.</td>
+            </tr>
+            <tr>
+                <td><code>Smoothing</code></td>
+                <td>Relaxing geometry.</td>
+            </tr>
+            <tr>
+                <td><code>Utility</code></td>
+                <td>Deterministic resampling such as snap to grid.</td>
+            </tr>
+            <tr>
+                <td><code>Volume</code></td>
+                <td>Pushing outward from a pivot.</td>
+            </tr>
+            <tr>
+                <td><code>Plugin</code></td>
+                <td>The default for plugin modifiers.</td>
+            </tr>
+        </table>
+        <p>
+            The category list is fixed. Plugins cannot add their own category, but they can use any of
+            the existing ones. <code>ModifierUtils</code> offers a few static helpers:
+        </p>
+        <table class="wikitable">
+            <tr>
+                <th>Helper</th>
+                <th>What it does</th>
+            </tr>
+            <tr>
+                <td><code>ComputeWorldBounds(ModifierContext)</code></td>
+                <td>Min and max corner of all current working vertices in world space. Returns zeros when there is no geometry.</td>
+            </tr>
+            <tr>
+                <td><code>HashBlock(Vector3i pos, int salt)</code></td>
+                <td>A stable pseudo-random number per block position. Same inputs, same output, so noise stays put between re-applies.</td>
+            </tr>
+            <tr>
+                <td><code>HashToSigned(uint hash)</code></td>
+                <td>Maps a hash to the range -1 to 1.</td>
+            </tr>
+            <tr>
+                <td><code>AxisVector(LocalAxis axis)</code></td>
+                <td>Unit vector for <code>LocalAxis.X / Y / Z</code>. <code>ModifierUtils.AxisNames</code> has matching display strings for combo boxes.</td>
+            </tr>
+        </table>
+        <div class="infobox tip">
+            <span class="label">Use a seed, not Random</span>
+            If your modifier is random, derive the randomness from <code>HashBlock</code> and a seed parameter, never
+            from <code>System.Random</code> without a fixed seed. Otherwise the shape would change every time the stack
+            is re-applied.
+        </div>
+        <div class="infobox">
+            <span class="label">Face data is advanced</span>
+            Most modifiers only move vertices and can ignore faces completely. Rebuilding topology (subdividing,
+            remeshing, retopology) means writing <code>BlockFaceData</code> lists, which is a much bigger job:
+            see <a href="#types">Types</a> for the fields. Start with a vertex-only modifier.
+        </div>
+        <h2 id="practices">30. Best practices <a class="editlink" href="#practices">[link]</a></h2>
 
         <ul>
             <li>Register everything through the context. Windows, menu items, render passes, overlay renderers, importers, event handlers. The context knows how to undo all of it.</li>
@@ -2232,9 +3190,17 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             <li>Prefer actions over raw key checks. It costs nothing and users can rebind them.</li>
             <li>Call <code>RebuildMeshes</code> once at the end of a batch, not once per layer.</li>
             <li>Log a Debug message when your plugin initializes and shuts down. It makes diagnosing load/unload issues much easier.</li>
+            <li>Override <code>Id</code> with a hard-coded GUID and keep <code>Name</code> stable, so users do not lose their saved enabled state.</li>
+            <li>Use <code>PlaceBlocks</code> / <code>RemoveBlocks</code> or an undo group when one user action changes many blocks, so it undoes in one step.</li>
+            <li>Keep <code>IsMouseOverUi</code> in mind when you react to clicks in the 3D view.</li>
+            <li>Keep your own settings in a subfolder of <code>Host.UserDataFolder</code>, not in the Plugins folder, so updating or removing the plugin does not wipe them.</li>
+            <li>Never rename a modifier <code>TypeId</code>, an enum member you save in <code>WriteState</code>, or a state key without keeping the old one readable. Saved projects depend on them.</li>
+            <li>Make modifiers pure: same parameters in, same geometry out, no static state, and no assumptions about eight vertices per block.</li>
+            <li>Do not reference the editor's <code>ChunkJunk.dll</code>. Only <code>ChunkJunk.PluginApi.dll</code> is supported.</li>
+            <li>Do not use protected names (such as "PxlDev" or "Official") in your <code>Author</code> string; the editor will block the plugin.</li>
         </ul>
 
-        <h2 id="limits">30. What you can't do <a class="editlink" href="#limits">[link]</a></h2>
+        <h2 id="limits">31. What you can't do <a class="editlink" href="#limits">[link]</a></h2>
 
         <p>
             The plugin API is deliberately narrow. Anything not listed in
@@ -2296,11 +3262,11 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             <tr>
                 <td>Hook into project save or load.</td>
                 <td>There is no "before save" or "after load" event on the API. Projects are serialized by internal code that plugins cannot see.</td>
-                <td>If your plugin needs to persist its own data, put it in a file next to your .dll or in the user's config folder, and read/write it from your plugin's own Initialize and Shutdown.</td>
+                <td>If your plugin needs to persist its own data, put it in a file in a subfolder of <code>Host.UserDataFolder</code> (or next to your .dll), and read/write it from your plugin's own Initialize and Shutdown.</td>
             </tr>
             <tr>
                 <td>Modify the layer tree structure.</td>
-                <td><code>ILayerService</code> can add a top-level layer, but it cannot create folders, reparent layers, or rename existing layers.</td>
+                <td><code>ILayerService</code> can list layers, add a top-level layer and remove a layer, but it cannot create folders, reparent layers, reorder them, or rename existing layers.</td>
                 <td>None currently. Layer tree manipulation is a UI-only feature.</td>
             </tr>
             <tr>
@@ -2333,6 +3299,36 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
                 <td>Those are internal. The Lighting service lets you <em>override</em> some of them per-frame for the render pipeline, but the values stored in the project are not exposed.</td>
                 <td>Read them from <code>Lighting.Current</code> during a lighting event, override them there. Do not try to store a persistent change.</td>
             </tr>
+            <tr>
+                <td>Add a new modifier category.</td>
+                <td><code>ModifierCategory</code> is a fixed enum. Plugin modifiers can use any existing category, and <code>Plugin</code> is the default.</td>
+                <td>Pick the closest existing category, or leave the default so the modifier groups with other plugin modifiers.</td>
+            </tr>
+            <tr>
+                <td>Make a modifier read the scene, place blocks, or run on a worker thread.</td>
+                <td><code>ModifierContext</code> deliberately has no scene reference, and plugin modifiers are computed on the main thread with the rest of the stack.</td>
+                <td>Do the geometry work on <code>WorkingVertices</code> in <code>Apply</code>. If you need to change which blocks exist, use the Block or Layer service from a window or menu action.</td>
+            </tr>
+            <tr>
+                <td>Show a save-file dialog or a folder picker.</td>
+                <td><code>SaveFileDialogAsync</code> and <code>OpenFolderDialogAsync</code> exist on the API, but the current editor does not implement them: they warn and return null.</td>
+                <td>Use <code>OpenFileDialogAsync</code> for input, and write output next to the input file or into a folder under <code>Host.UserDataFolder</code>.</td>
+            </tr>
+            <tr>
+                <td>Be told when the user adds or removes a layer in the UI.</td>
+                <td><code>LayerAdded</code> and <code>LayerRemoved</code> fire for layers your plugin adds or removes through the Layer service.</td>
+                <td>Watch <code>ActiveSceneChanged</code>, or poll <code>Layers.LayerCount</code> from a per-frame callback.</td>
+            </tr>
+            <tr>
+                <td>Undo a layer you added or removed.</td>
+                <td><code>AddLayer</code> and <code>RemoveLayer</code> skip the undo stack on purpose.</td>
+                <td>Confirm with the user before removing a layer. For undoable block changes, use <code>PlaceBlocks</code>.</td>
+            </tr>
+            <tr>
+                <td>Read the exact corner vertices of blocks in an exporter.</td>
+                <td>The scene snapshot handed to exporters carries face tiles and materials only.</td>
+                <td>Read the active scene with <code>Blocks.GetBlock</code>, which includes <code>Vertices</code> for editable blocks.</td>
+            </tr>
         </table>
 
         <h3>Things a plugin can do, but only within certain limits</h3>
@@ -2344,7 +3340,7 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             </tr>
             <tr>
                 <td>Place blocks.</td>
-                <td>Each call goes on the undo stack. Batch operations should use <code>Layers.AddLayer</code> instead, which skips the stack.</td>
+                <td>Each <code>PlaceBlock</code> call goes on the undo stack. Use <code>PlaceBlocks</code> for one grouped entry, or <code>Layers.AddLayer</code> for huge batches, which skips the stack.</td>
             </tr>
             <tr>
                 <td>Add a window.</td>
@@ -2369,6 +3365,22 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             <tr>
                 <td>Override lighting for one frame.</td>
                 <td>Only inside <code>BeforeLightingSetup</code>. Every other event fires too late for the change to reach the shader.</td>
+            </tr>
+            <tr>
+                <td>Register a modifier.</td>
+                <td>The <code>TypeId</code> must be unique across the editor and every plugin (case-insensitive). You can only unregister types your own plugin registered. Existing modifiers become disabled placeholders while your plugin is off.</td>
+            </tr>
+            <tr>
+                <td>Change the selection.</td>
+                <td>Selection is block-level only. Vertex, edge and face selections are not available.</td>
+            </tr>
+            <tr>
+                <td>Delete a material.</td>
+                <td>Only user-created materials. The built-in Default and Prototype materials cannot be deleted.</td>
+            </tr>
+            <tr>
+                <td>Load as a plugin.</td>
+                <td>Your <code>MinHostVersion</code> / <code>MaxHostVersion</code> must include the running API version, the signature (if any) must match the file, and an unsigned plugin must not claim a protected author name.</td>
             </tr>
         </table>
 
@@ -2419,7 +3431,7 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             Discord. Feature requests from plugin authors are how the API grows.
         </div>
 
-        <h2 id="trouble">31. Troubleshooting <a class="editlink" href="#trouble">[link]</a></h2>
+        <h2 id="trouble">32. Troubleshooting <a class="editlink" href="#trouble">[link]</a></h2>
 
         <table class="wikitable">
             <tr>
@@ -2470,9 +3482,61 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
                 <td>Plugin loads but does not appear in the Settings list.</td>
                 <td>You renamed the plugin. The name you return from <code>Name</code> is the identity used for the saved enabled state, so a rename looks like a fresh plugin.</td>
             </tr>
+            <tr>
+                <td>"Refusing to load": the signature does not match the file.</td>
+                <td>There is a <code>.sig</code> file next to the .dll that was made for a different build. Delete the stale <code>.sig</code> (only the Chunk Junk author can create valid ones), or restore the original .dll.</td>
+            </tr>
+            <tr>
+                <td>The plugin is disabled and called an "impersonation attempt".</td>
+                <td>Your <code>Author</code> is a protected name (PxlDev, Chunk Junk, Official, and so on) and the plugin is not signed. Use your own name.</td>
+            </tr>
+            <tr>
+                <td>"Requires Chunk Junk x.y or later" (or "or earlier").</td>
+                <td>Your <code>MinHostVersion</code> or <code>MaxHostVersion</code> does not include the running Plugin API version. Lower the minimum, raise or remove the maximum, or update the editor.</td>
+            </tr>
+            <tr>
+                <td>"Initialize failed" error and the plugin stays disabled.</td>
+                <td>Your <code>Initialize</code> or <code>InitializeAsync</code> threw. Everything registered before the exception is rolled back. Open the Console for the message and fix the cause.</td>
+            </tr>
+            <tr>
+                <td>Type errors such as "the same type exists in two assemblies", or casts that fail between your plugin and the editor.</td>
+                <td>Your plugin carries its own copy of a shared assembly (<code>ChunkJunk.PluginApi</code>, OpenTK, ImGui.NET) or references <code>ChunkJunk.dll</code>. Reference only the API dll, and mark references as not copied to the output.</td>
+            </tr>
+            <tr>
+                <td>A warning says my plugin references a non-standard assembly.</td>
+                <td>A dependency that your plugin needs is not next to it in its folder. Ship that dll in your plugin folder.</td>
+            </tr>
+            <tr>
+                <td>My modifier is not in the Add Modifier menu.</td>
+                <td><code>Register</code> returned false because the <code>TypeId</code> is already taken, the plugin is disabled, or the factory threw. Check the return value and use a <code>&lt;yourplugin&gt;.&lt;name&gt;</code> id.</td>
+            </tr>
+            <tr>
+                <td>Changing my modifier's parameter does nothing.</td>
+                <td>The setter does not call <code>MarkChanged()</code>, or <code>DrawParametersUI</code> returns false after a change.</td>
+            </tr>
+            <tr>
+                <td>My modifier's noise jumps around every time something changes.</td>
+                <td>It uses an unseeded <code>Random</code>. Derive values from <code>ModifierUtils.HashBlock</code> and a seed parameter.</td>
+            </tr>
+            <tr>
+                <td>A modifier shows a warning icon and "plugin is not enabled".</td>
+                <td>That is the disabled placeholder for a modifier from a plugin that is not loaded. Enable the plugin and it turns back into the real modifier with its saved settings.</td>
+            </tr>
+            <tr>
+                <td>My modifier misbehaves after another modifier such as Marching Cubes.</td>
+                <td>You assumed eight vertices per block. Loop over <code>verts.Length</code> and skip blocks whose vertices all sit on one point.</td>
+            </tr>
+            <tr>
+                <td><code>SaveFileDialogAsync</code> or <code>OpenFolderDialogAsync</code> returns null immediately.</td>
+                <td>The current editor does not implement them. See <a href="#svc-assets">Assets and dialogs</a>.</td>
+            </tr>
+            <tr>
+                <td>My window is rejected with "already registered".</td>
+                <td>Another window, from the editor or a plugin, already uses that title. Titles must be unique.</td>
+            </tr>
         </table>
 
-        <h2 id="glossary">32. Glossary <a class="editlink" href="#glossary">[link]</a></h2>
+        <h2 id="glossary">33. Glossary <a class="editlink" href="#glossary">[link]</a></h2>
 
         <table class="wikitable">
             <tr>
@@ -2543,28 +3607,79 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
                 <td>Undo stack</td>
                 <td>The history of commands the user can step back through with Ctrl+Z.</td>
             </tr>
+            <tr>
+                <td>Base vertices / working vertices</td>
+                <td>The original geometry of a layer, and the copy the modifier chain is currently reshaping.</td>
+            </tr>
+            <tr>
+                <td>Disabled placeholder</td>
+                <td>A stand-in that keeps the settings of a modifier whose plugin is not loaded. It has no effect until the plugin is enabled again.</td>
+            </tr>
+            <tr>
+                <td>Handle</td>
+                <td>The <code>IDisposable</code> returned when you register something through the context. Disposing it removes that one registration.</td>
+            </tr>
+            <tr>
+                <td>Modifier</td>
+                <td>A non-destructive operation on a layer's shape, such as Bend or Smooth. Plugins can add their own.</td>
+            </tr>
+            <tr>
+                <td>Modifier stack</td>
+                <td>The ordered list of modifiers on one layer. Each one sees the result of the one before it.</td>
+            </tr>
+            <tr>
+                <td>Plugin API</td>
+                <td><code>ChunkJunk.PluginApi.dll</code>, the only assembly a plugin should reference.</td>
+            </tr>
+            <tr>
+                <td>Signature</td>
+                <td>A <code>.sig</code> file next to a plugin .dll that proves who built it. Unsigned plugins are allowed; unsigned plugins claiming a protected name are not.</td>
+            </tr>
+            <tr>
+                <td>TypeId</td>
+                <td>The stable string that identifies a modifier type in project files and in the registry.</td>
+            </tr>
         </table>
 
-        <h2 id="types">33. Full type reference <a class="editlink" href="#types">[link]</a></h2>
+        <h2 id="types">34. Full type reference <a class="editlink" href="#types">[link]</a></h2>
 
         <p>
             This section lists every type the plugin API exposes. These are the types
             you pass around, store, and compare. Unless noted otherwise, every type
             lives in the <code>ChunkJunk.Plugins.Api</code> namespace.
         </p>
-
         <div class="infobox warn">
-            <span class="label">One namespace exception</span>
-            <code>BlockFace</code> is the one type in this section that is not in
-            <code>ChunkJunk.Plugins.Api</code>. It lives in
-            <code>ChunkJunk.Codebase.Meshing.Data</code>, the same place the editor
-            uses it internally. To use <code>BlockFace</code> from a plugin you need
-            both <code>using ChunkJunk.Plugins.Api;</code> and
-            <code>using ChunkJunk.Codebase.Meshing.Data;</code>. This is not going to
-            change; if you only import one, the compiler will tell you the other one
-            is missing.
+            <span class="label">Several namespaces</span>
+            A few shared types keep the namespace they have inside the editor, so that both sides see the
+            identical type. You need the matching <code>using</code> for each one you use. If you
+            miss one, the compiler tells you.
         </div>
-
+        <table class="wikitable">
+            <tr>
+                <th>Namespace</th>
+                <th>Types</th>
+            </tr>
+            <tr>
+                <td><code>ChunkJunk.Plugins.Api</code></td>
+                <td>The interfaces, <code>BlockData</code>, <code>LayerInfo</code>, <code>MaterialInfo</code>, <code>LogLevel</code>, <code>KeyBinding</code>, <code>ModifierKeys</code>, <code>ModifierRegistration</code>, <code>ExportScene</code> and the event argument structs.</td>
+            </tr>
+            <tr>
+                <td><code>ChunkJunk.Codebase.Meshing.Data</code></td>
+                <td><code>BlockFace</code>, <code>BlockFaces</code> and <code>DecalSourceRef</code>.</td>
+            </tr>
+            <tr>
+                <td><code>ChunkJunk.Modifiers</code></td>
+                <td><code>LayerModifier</code>, <code>ModifierContext</code>, <code>FaceSource</code>, <code>ModifierState</code>, <code>ModifierDescriptor</code>, <code>ModifierCategory</code>, <code>ModifierUtils</code> and <code>LocalAxis</code>.</td>
+            </tr>
+            <tr>
+                <td><code>ChunkJunk.Data</code></td>
+                <td><code>BlockFaceData</code> and <code>FaceCardinalHint</code>.</td>
+            </tr>
+            <tr>
+                <td><em>(no namespace)</em></td>
+                <td><code>LightingContext</code> and <code>LightingMode</code>. They are in the global namespace, so no <code>using</code> is needed for them.</td>
+            </tr>
+        </table>
         <h3>BlockFace</h3>
 
         <p>
@@ -2572,7 +3687,6 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             you are doing bit tricks with <code>UVModeFlags</code> or
             <code>TriangulationFlags</code>, where bit N corresponds to face N.
         </p>
-
         <pre><code>public enum BlockFace
 {
     Back = 0,   // -Z
@@ -2587,9 +3701,9 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
 
         <p>
             Describes one block's appearance and (optionally) its shape. Created with
-            the static <code>Uniform</code> helper, then modified if needed.
+            the static <code>Uniform</code> helper, then modified if needed. It has no public
+            constructor.
         </p>
-
         <pre><code>public sealed class BlockData
 {
     // Optional editable-block data. Leave all three at their defaults for a
@@ -2602,8 +3716,8 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
     // Per-face accessors.
 
     public Vector2i GetTile(BlockFace face);
-    public Guid     GetMaterial(BlockFace face);
-    public void     SetFace(BlockFace face, Vector2i tile, Guid materialId);
+    public Guid GetMaterial(BlockFace face);
+    public void SetFace(BlockFace face, Vector2i tile, Guid materialId);
 
     // Factory.
 
@@ -2612,19 +3726,63 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
 
         <div class="infobox">
             <span class="label">Vertices layout</span>
-            When you set <code>Vertices</code>, it must have exactly 8 entries. The
-            index of each entry matches the corner's (x, y, z) bit flags: index i has
-            offset <code>((i &amp; 1), ((i &gt;&gt; 1) &amp; 1), ((i &gt;&gt; 2) &amp; 1))</code>.
+            When you set <code>BlockData.Vertices</code>, it must have exactly 8 entries
+            (other lengths are ignored). The index of each entry matches the corner's
+            (x, y, z) bit flags: index i has offset
+            <code>((i &amp; 1), ((i &gt;&gt; 1) &amp; 1), ((i &gt;&gt; 2) &amp; 1))</code>.
             In other words, index 0 is (0,0,0), index 1 is (1,0,0), index 2 is
             (0,1,0), index 3 is (1,1,0), and so on.
         </div>
-
+        <div class="infobox">
+            <span class="label">8 corners is a BlockData limit, it's not an engine limit</span>
+            The editor's internal block model supports blocks with more than 8 vertices:
+            subdivided faces, Marching Cubes output, conforming geometry and free-form
+            faces all exist internally, and modifiers read and write vertex arrays of
+            arbitrary length through <code>ModifierContext.WorkingVertices</code>. The
+            8-corner layout above is the default cube and the convention used by
+            <code>FixedUVAxisU/V</code> and <code>FaceVertexOrder</code>, not a hard
+            limit on what a block can hold. What is limited is what a plugin can
+            <em>author</em> through <code>BlockData.Vertices</code>: only the 8-corner
+            cube layout is accepted, so a plugin cannot directly create a block with
+            more than 8 vertices. Only a modifier can produce that kind of geometry.
+            (Plugin 8 vertices limit might be a subject to change.)
+        </div>
         <div class="infobox warn">
             <span class="label">Not exposed: UV transforms, fixed-UV axes, decals</span>
             <code>BlockData</code> deliberately does not carry per-face UV rotation
             or flip, per-face fixed-UV axes, or decal overlays. Those are internal-only
             features. If you need any of them, you cannot get them from a plugin.
         </div>
+        <h3>LayerInfo</h3>
+
+        <p>
+            A snapshot of one layer, returned by the Layer service.
+        </p>
+        <pre><code>public sealed record LayerInfo(int Index, string Name, int BlockCount, bool Visible, bool Locked);</code></pre>
+
+        <h3>MaterialInfo</h3>
+
+        <p>
+            A read-only view of one registered material.
+        </p>
+        <pre><code>public sealed record MaterialInfo(
+    Guid Id,
+    string Name,
+    int TileWidth,
+    int TileHeight,
+    bool SingleTexture);</code></pre>
+
+        <h3>LogLevel</h3>
+
+        <pre><code>public enum LogLevel
+{
+    Trace = 0,
+    Debug = 1,
+    Info = 2,
+    Warning = 3,
+    Error = 4,
+    Critical = 5,
+}</code></pre>
 
         <h3>KeyBinding</h3>
 
@@ -2633,7 +3791,6 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
             set plus either a key or a mouse button. An empty binding means "not
             assigned".
         </p>
-
         <pre><code>public struct KeyBinding
 {
     public ModifierKeys Modifiers { get; set; }
@@ -2650,10 +3807,9 @@ _ctx.Overlays.AddOverlayRenderer(new MyOverlay());</code></pre>
         <h3>ModifierKeys</h3>
 
         <p>
-            Which modifier keys are being held. It is a flags enum, so you combine
-            values with <code>|</code>.
+            Which keyboard modifier keys are being held. It is a flags enum, so you combine
+            values with <code>|</code>. Not to be confused with layer modifiers.
         </p>
-
         <pre><code>[Flags]
 public enum ModifierKeys
 {
@@ -2668,9 +3824,8 @@ public enum ModifierKeys
         <p>
             Snapshot of the lighting values for one frame. You receive this in the
             lighting events. You can read it and, during
-            <code>BeforeLightingSetup</code> only, modify it.
+            <code>BeforeLightingSetup</code> only, modify it. It lives in the global namespace.
         </p>
-
         <pre><code>public class LightingContext
 {
     // Mode selected in Settings, under Lighting.
@@ -2697,7 +3852,7 @@ public enum ModifierKeys
     public Vector3[] ExtraColors { get; set; }
     public float[] ExtraIntensities { get; set; }
     public float[] ExtraRanges { get; set; }
-    public int[] ExtraTypes { get; set; }
+    public int[] ExtraTypes { get; set; }              // 0 Point, 1 Spot, 2 Directional, 3 Area
     public Vector3[] ExtraDirections { get; set; }
     public float[] ExtraInnerCos { get; set; }
     public float[] ExtraOuterCos { get; set; }
@@ -2709,14 +3864,13 @@ public enum ModifierKeys
     public int[] ExtraShadowBaseSlots { get; set; }
     public Matrix4[] ExtraShadowLightSpaces { get; set; }
     public int ExtraShadowMapSize { get; set; }
-    public int[] ExtraShadowTextureSlots { get; set; }
+    public int[] ExtraShadowTextureSlots { get; set; }   // [0] 2D array atlas, [1] cube array atlas
 }</code></pre>
 
         <p>
-            <code>LightingMode</code> is defined in the editor's user settings and has
-            these values:
+            <code>LightingMode</code> is defined next to <code>LightingContext</code>, also in the global
+            namespace, and has these values:
         </p>
-
         <pre><code>public enum LightingMode
 {
     Unlit,    // no lighting at all
@@ -2731,11 +3885,12 @@ public enum ModifierKeys
             One layer's worth of blocks, as handed to an exporter. It is a read-only
             snapshot taken at the moment the export starts.
         </p>
-
         <pre><code>public sealed class ExportScene
 {
     public string Name { get; }
     public IReadOnlyDictionary&lt;Vector3i, BlockData&gt; Blocks { get; }
+
+    public ExportScene(string name, IReadOnlyDictionary&lt;Vector3i, BlockData&gt; blocks);
 }</code></pre>
 
         <h3>BlockChangedEventArgs</h3>
@@ -2743,12 +3898,7 @@ public enum ModifierKeys
         <p>
             Carried by the BlockPlaced and BlockRemoved events.
         </p>
-
-        <pre><code>public readonly struct BlockChangedEventArgs
-{
-    public string SceneName { get; }
-    public Vector3i Position { get; }
-}</code></pre>
+        <pre><code>public readonly record struct BlockChangedEventArgs(string SceneName, Vector3i Position);</code></pre>
 
         <h3>ActiveSceneChangedEventArgs</h3>
 
@@ -2757,37 +3907,240 @@ public enum ModifierKeys
             example when the editor goes from a scene to no scene or the other way
             around.
         </p>
+        <pre><code>public readonly record struct ActiveSceneChangedEventArgs(string? OldSceneName, string? NewSceneName);</code></pre>
 
-        <pre><code>public readonly struct ActiveSceneChangedEventArgs
-{
-    public string? OldSceneName { get; }
-    public string? NewSceneName { get; }
-}</code></pre>
-
-        <h2 id="interfaces">34. Full interface reference <a class="editlink" href="#interfaces">[link]</a></h2>
+        <h3>Modifier types</h3>
 
         <p>
-            Every interface the plugin API exposes, verbatim. If it is not listed
-            here, it is not part of the API and should not be used from a plugin.
+            The following types belong to the <a href="#svc-modifier">Modifier service</a>. They
+            live in <code>ChunkJunk.Modifiers</code> unless noted.
         </p>
+        <h3>LayerModifier</h3>
 
+        <pre><code>public abstract class LayerModifier
+{
+    public Guid Id { get; }                               // unique per instance
+
+    // Identity and menu metadata
+    public abstract string TypeId { get; }
+    public abstract string Name { get; }
+    public abstract string Description { get; }
+    public virtual string Icon { get; }                   // default ""
+    public virtual ModifierCategory Category { get; }     // default Plugin
+    public virtual int SortOrder { get; }                 // default 0
+
+    // Behaviour flags
+    public virtual bool IsBlockLocal { get; }             // default false
+    public virtual bool IsAppliable { get; }              // default true
+    public virtual bool RequiresFaceData { get; }         // default false
+
+    // State owned by the base class
+    public float Weight { get; set; }                     // -1..1, default 1
+    public bool Enabled { get; set; }                     // default true
+    public event Action? OnChanged;
+
+    // What you implement
+    public abstract void Apply(ModifierContext context);
+    public abstract bool DrawParametersUI();
+    public abstract LayerModifier Clone();
+
+    // Persistence (default: no-op)
+    public virtual void WriteState(ModifierState state);
+    public virtual void ReadState(ModifierState state);
+
+    // Call from your parameter setters
+    protected void MarkChanged();
+}</code></pre>
+
+        <h3>ModifierContext</h3>
+
+        <pre><code>public sealed class ModifierContext
+{
+    public IReadOnlyDictionary&lt;Vector3i, Vector3[]&gt; BaseVertices { get; }
+    public Dictionary&lt;Vector3i, Vector3[]&gt; WorkingVertices { get; }
+    public Vector3 Offset { get; }
+    public Vector3 Scale { get; }
+    public IReadOnlyDictionary&lt;Vector3i, FaceSource[]&gt;? SourceFaces { get; }
+    public Dictionary&lt;Vector3i, List&lt;BlockFaceData&gt;&gt; WorkingFaces { get; }
+
+    public Vector3 LocalToWorld(Vector3 local);
+    public Vector3 WorldToLocal(Vector3 world);
+    public Vector3 GetWorldPosition(Vector3i blockPos, Vector3 localPos);
+    public Vector3 GetLocalPosition(Vector3i blockPos, Vector3 worldPos);
+
+    public FaceSource? GetSourceFace(Vector3i pos, int faceIndex);   // 0-5 = BlockFace
+    public void SetFaces(Vector3i pos, List&lt;BlockFaceData&gt; faces);
+    public void ClearFaces(Vector3i pos);
+}
+
+public readonly struct FaceSource
+{
+    public readonly Vector2i Tile;
+    public readonly Guid MaterialId;
+    public FaceSource(Vector2i tile, Guid materialId);
+}</code></pre>
+
+        <h3>ModifierState</h3>
+
+        <pre><code>public sealed class ModifierState
+{
+    public ModifierState();
+    public ModifierState(JsonObject? values);
+    public JsonObject ToJson();
+
+    public void Set(string key, float value);
+    public void Set(string key, int value);
+    public void Set(string key, bool value);
+    public void Set(string key, string value);
+    public void Set(string key, Vector3 value);
+    public void Set&lt;TEnum&gt;(string key, TEnum value) where TEnum : struct, Enum;
+
+    public float   GetFloat(string key, float fallback = 0f);
+    public int     GetInt(string key, int fallback = 0);
+    public bool    GetBool(string key, bool fallback = false);
+    public string  GetString(string key, string fallback = "");
+    public Vector3 GetVector3(string key, Vector3 fallback = default);
+    public TEnum   GetEnum&lt;TEnum&gt;(string key, TEnum fallback = default) where TEnum : struct, Enum;
+}</code></pre>
+
+        <h3>ModifierCategory</h3>
+
+        <pre><code>public enum ModifierCategory
+{
+    Deformation,
+    Noise,
+    Smoothing,
+    Utility,
+    Volume,
+    Plugin,   // default for plugin modifiers
+}</code></pre>
+
+        <h3>ModifierDescriptor and ModifierRegistration</h3>
+
+        <p>
+            <code>ModifierDescriptor</code> is the read-only description of a registered type that you get
+            back from <code>Modifiers.Get</code>, <code>All</code> and <code>GetByCategory</code>.
+            <code>ModifierRegistration</code> is the record you pass to <code>Register</code>.
+        </p>
+        <pre><code>public sealed class ModifierDescriptor
+{
+    public string TypeId { get; }
+    public string Name { get; }
+    public string Description { get; }
+    public string Icon { get; }
+    public ModifierCategory Category { get; }
+    public int SortOrder { get; }
+    public Func&lt;LayerModifier&gt; Factory { get; }
+    public bool IsBuiltIn { get; }
+    public string? OwnerPlugin { get; }     // name of the plugin that registered it
+}
+
+public sealed record ModifierRegistration(
+    string TypeId,
+    string Name,
+    string Description,
+    string Icon,
+    ModifierCategory Category,
+    int SortOrder,
+    Func&lt;LayerModifier&gt; Factory);</code></pre>
+
+        <h3>ModifierUtils and LocalAxis</h3>
+
+        <pre><code>public enum LocalAxis { X, Y, Z }
+
+public static class ModifierUtils
+{
+    public static readonly string[] AxisNames;        // { "X", "Y", "Z" }
+    public static Vector3 AxisVector(LocalAxis axis);
+    public static (Vector3 min, Vector3 max) ComputeWorldBounds(ModifierContext ctx);
+    public static uint HashBlock(Vector3i pos, int salt);
+    public static float HashToSigned(uint hash);      // -1..1
+}</code></pre>
+
+        <h3>Face data types</h3>
+
+        <p>
+            Only needed by modifiers that rebuild the face topology of a block. <code>BlockFaceData</code> and
+            <code>FaceCardinalHint</code> are in <code>ChunkJunk.Data</code>; <code>DecalSourceRef</code> and
+            <code>BlockFace</code> are in <code>ChunkJunk.Codebase.Meshing.Data</code>. <code>Indices</code> point into
+            the block's current vertex array.
+        </p>
+        <pre><code>public enum FaceCardinalHint : byte
+{
+    None = 0, Back = 1, Front = 2, Left = 3, Right = 4, Bottom = 5, Top = 6,
+}
+
+public sealed class BlockFaceData
+{
+    public int[] Indices;                  // corners of this face, indices into the vertex array
+    public FaceCardinalHint CardinalHint;  // which cube face this is, or None for free-form faces
+    public Vector2i Tile;
+    public Guid MaterialId;
+    public bool AlternateTriangulation;
+    public bool NormalFlipped;
+    public bool FixedUV;
+    public byte UVTransform;
+    public Vector3 FixedUVAxisU;
+    public Vector3 FixedUVAxisV;
+
+    public int SubdivisionLevel;
+    public int SubdivisionGroupId;
+    public int[]? SubdivisionParentLoop;
+    public int[]? ConformBase;
+
+    public Vector2[]? VertexUVs;           // per-corner UVs, when the generator supplies them
+    public DecalSourceRef? DecalSource;    // block face whose decal this face shows
+    public bool NoCull;                    // skip the neighbour overlap/cull test
+
+    public BlockFaceData Clone();
+}
+
+public readonly record struct DecalSourceRef(Vector3i Block, BlockFace Face);</code></pre>
+
+        <div class="infobox">
+            <span class="label">BlockFaces</span>
+            <code>BlockFaces</code> (in <code>ChunkJunk.Codebase.Meshing.Data</code>) is the public struct that holds the six
+            face tiles and materials of a plain block. Plugins normally never touch it directly; use
+            <code>BlockData.GetTile</code>, <code>GetMaterial</code> and <code>SetFace</code> instead.
+        </div>
+
+        <h2 id="interfaces">35. Full interface reference <a class="editlink" href="#interfaces">[link]</a></h2>
+
+        <p>
+            Every interface the plugin API exposes. If it is not listed here, it is not part of the API
+            and should not be used from a plugin. Doc comments are omitted for brevity; members marked
+            "default" have an implementation in the interface, so you can leave them out of your class.
+            Only <code>ChunkJunk.PluginApi.dll</code> contains these types.
+        </p>
         <h3>IPlugin</h3>
 
         <pre><code>public interface IPlugin
 {
+    // Required
     string Name { get; }
     string Description { get; }
     string Author { get; }
     string Version { get; }
 
-    void Initialize(IPluginContext context);
-    void Shutdown();
+    // Optional (default interface members)
+    Guid Id =&gt; /* stable GUID derived from Name */;
+    string? Homepage =&gt; null;
+    string? License =&gt; null;
+    IReadOnlyList&lt;string&gt; Tags =&gt; Array.Empty&lt;string&gt;();
+    Version MinHostVersion =&gt; new(1, 0, 0);
+    Version? MaxHostVersion =&gt; null;
+
+    void Initialize(IPluginContext context) { }
+    ValueTask InitializeAsync(IPluginContext context, CancellationToken cancellationToken);  // calls Initialize
+    void Shutdown() { }
+    ValueTask ShutdownAsync(CancellationToken cancellationToken);                            // calls Shutdown
 }</code></pre>
 
         <h3>IPluginContext</h3>
 
         <pre><code>public interface IPluginContext
 {
+    IHostInfo Host { get; }
     IBlockService Blocks { get; }
     ILayerService Layers { get; }
     ISelectionService Selection { get; }
@@ -2803,6 +4156,17 @@ public enum ModifierKeys
     IAssetService Assets { get; }
     IMaterialService Materials { get; }
     IEditorService Editor { get; }
+    IModifierService Modifiers { get; }
+}</code></pre>
+
+        <h3>IHostInfo</h3>
+
+        <pre><code>public interface IHostInfo
+{
+    string Name { get; }
+    Version Version { get; }
+    string ExecutablePath { get; }
+    string? UserDataFolder { get; }
 }</code></pre>
 
         <h3>IBlockService</h3>
@@ -2813,6 +4177,12 @@ public enum ModifierKeys
     BlockData? GetBlock(Vector3i position);
     void PlaceBlock(Vector3i position, BlockData block);
     void RemoveBlock(Vector3i position);
+    int BlockCount { get; }
+    IEnumerable&lt;Vector3i&gt; EnumeratePositions();
+    void PlaceBlocks(IEnumerable&lt;(Vector3i Position, BlockData Block)&gt; blocks,
+                     string? undoDescription = null);
+    void RemoveBlocks(IEnumerable&lt;Vector3i&gt; positions,
+                      string? undoDescription = null);
 }</code></pre>
 
         <h3>ILayerService</h3>
@@ -2820,9 +4190,11 @@ public enum ModifierKeys
         <pre><code>public interface ILayerService
 {
     int LayerCount { get; }
-    int AddLayer(string name,
-                 IReadOnlyDictionary&lt;Vector3i, BlockData&gt; blocks);
+    int AddLayer(string name, IReadOnlyDictionary&lt;Vector3i, BlockData&gt; blocks);
     void SetActiveLayer(int index);
+    IReadOnlyList&lt;LayerInfo&gt; Layers { get; }
+    LayerInfo? GetLayer(int index);
+    bool RemoveLayer(int index);
 }</code></pre>
 
         <h3>IMaterialService</h3>
@@ -2831,19 +4203,12 @@ public enum ModifierKeys
 {
     Guid DefaultMaterialId { get; }
     Guid PrototypeMaterialId { get; }
-
-    Guid CreateMaterial(string name,
-                        byte[] rgba,
-                        int width,
-                        int height,
-                        int tileSize);
-
+    Guid CreateMaterial(string name, byte[] rgba, int width, int height, int tileSize);
     string? GetMaterialName(Guid id);
-
-    void SavePng(byte[] rgba,
-                 int width,
-                 int height,
-                 string path);
+    IReadOnlyList&lt;MaterialInfo&gt; GetAllMaterials();
+    MaterialInfo? GetMaterial(Guid id);
+    bool DeleteMaterial(Guid id);
+    void SavePng(byte[] rgba, int width, int height, string path);
 }</code></pre>
 
         <h3>IEditorService</h3>
@@ -2852,8 +4217,11 @@ public enum ModifierKeys
 {
     Vector2i CurrentTile { get; set; }
     Guid CurrentMaterialId { get; set; }
-
     bool IsWithinBounds(Vector3i position);
+    Vector3i WorldMin { get; }
+    Vector3i WorldMax { get; }
+    event Action&lt;Guid&gt;? CurrentMaterialChanged;
+    event Action&lt;Vector2i&gt;? CurrentTileChanged;
     void RebuildMeshes();
 }</code></pre>
 
@@ -2861,10 +4229,14 @@ public enum ModifierKeys
 
         <pre><code>public interface ISelectionService
 {
+    int Count { get; }
+    bool Contains(Vector3i position);
     IReadOnlySet&lt;Vector3i&gt; GetSelectedBlocks();
     void Select(IEnumerable&lt;Vector3i&gt; positions);
     void Clear();
-
+    void Add(Vector3i position);
+    void Remove(Vector3i position);
+    void Toggle(Vector3i position);
     event Action&lt;IReadOnlySet&lt;Vector3i&gt;&gt; SelectionChanged;
 }</code></pre>
 
@@ -2884,6 +4256,10 @@ public enum ModifierKeys
     void Execute(IPluginCommand command);
     void Undo();
     void Redo();
+    IDisposable BeginGroup(string description);
+    bool IsExecuting { get; }
+    event Action? UndoPerformed;
+    event Action? RedoPerformed;
 }</code></pre>
 
         <h3>IEventService</h3>
@@ -2893,6 +4269,8 @@ public enum ModifierKeys
     event Action&lt;BlockChangedEventArgs&gt; BlockPlaced;
     event Action&lt;BlockChangedEventArgs&gt; BlockRemoved;
     event Action&lt;ActiveSceneChangedEventArgs&gt; ActiveSceneChanged;
+    event Action&lt;int&gt;? LayerAdded;
+    event Action&lt;int&gt;? LayerRemoved;
 }</code></pre>
 
         <h3>IPluginRenderPass</h3>
@@ -2900,6 +4278,7 @@ public enum ModifierKeys
         <pre><code>public interface IPluginRenderPass
 {
     void Update(float deltaTime);
+    void Update(TimeSpan deltaTime);   // default: calls Update((float)deltaTime.TotalSeconds)
     void Render(IPluginRenderContext context);
 }</code></pre>
 
@@ -2917,7 +4296,7 @@ public enum ModifierKeys
 
         <pre><code>public interface IRenderService
 {
-    void AddRenderPass(IPluginRenderPass pass);
+    IDisposable AddRenderPass(IPluginRenderPass pass);
     bool RemoveRenderPass(IPluginRenderPass pass);
 }</code></pre>
 
@@ -2929,7 +4308,6 @@ public enum ModifierKeys
     event Action&lt;LightingContext&gt; AfterLightingSetup;
     event Action&lt;LightingContext&gt; BeforeSceneRender;
     event Action&lt;LightingContext&gt; AfterSceneRender;
-
     LightingContext Current { get; }
 }</code></pre>
 
@@ -2955,13 +4333,10 @@ public enum ModifierKeys
 
         <pre><code>public interface IOverlayService
 {
-    void AddOverlayRenderer(IPluginOverlayRenderer renderer);
-    void InsertOverlayRenderer(int index, IPluginOverlayRenderer renderer);
+    IDisposable AddOverlayRenderer(IPluginOverlayRenderer renderer);
+    IDisposable InsertOverlayRenderer(int index, IPluginOverlayRenderer renderer);
     bool RemoveOverlayRenderer(IPluginOverlayRenderer renderer);
-
-    void ReplaceOverlayRenderer&lt;T&gt;(IPluginOverlayRenderer renderer)
-        where T : IPluginOverlayRenderer;
-
+    void ReplaceOverlayRenderer&lt;T&gt;(IPluginOverlayRenderer renderer) where T : IPluginOverlayRenderer;
     event Action&lt;IPluginOverlayContext&gt; BeforeRender;
     event Action&lt;IPluginOverlayContext&gt; AfterRender;
     event Action&lt;IPluginOverlayContext, IPluginOverlayRenderer&gt; BeforeRenderer;
@@ -2972,43 +4347,41 @@ public enum ModifierKeys
 
         <pre><code>public interface IImGuiService
 {
-    void AddMenuBarItem(string label, Action action);
-    void AddWindow(string title, Action drawContent, bool? open = null);
+    IDisposable AddMenuBarItem(string label, Action action);
+    IDisposable AddWindow(string title, Action drawContent, bool? open = null);
     bool RemoveWindow(string title);
+    bool IsWindowOpen(string title);
 }</code></pre>
 
         <h3>IInputService</h3>
 
         <pre><code>public interface IInputService
 {
-    // Actions
+    // Actions (named, rebindable shortcuts)
     bool IsActionPressed(string action);
     bool IsActionHeld(string action);
     bool IsActionReleased(string action);
-
-    string RegisterAction(string action,
-                          string category,
-                          KeyBinding defaultBinding);
-
+    string RegisterAction(string action, string category, KeyBinding defaultBinding);
     string GetShortcutText(string action);
     KeyBinding GetBinding(string action);
     IReadOnlyDictionary&lt;string, KeyBinding&gt; GetAllActions();
     IReadOnlyList&lt;string&gt; GetActionsInCategory(string category);
     IReadOnlyList&lt;string&gt; GetCategories();
-
-    event Action&lt;string&gt; ActionPressed;
-    event Action&lt;string&gt; ActionReleased;
-
+    event Action&lt;string&gt;? ActionPressed;
+    event Action&lt;string&gt;? ActionReleased;
     // Raw keys
     bool IsKeyPressed(Keys key);
     bool IsKeyHeld(Keys key);
     bool IsKeyReleased(Keys key);
-
+    event Action&lt;Keys&gt;? KeyPressed;
+    event Action&lt;Keys&gt;? KeyReleased;
     // Raw mouse
     bool IsMouseButtonPressed(MouseButton button);
     bool IsMouseButtonHeld(MouseButton button);
     bool IsMouseButtonReleased(MouseButton button);
-
+    event Action&lt;MouseButton&gt;? MouseButtonPressed;
+    event Action&lt;MouseButton&gt;? MouseButtonReleased;
+    bool IsMouseOverUi { get; }
     Vector2 MousePosition { get; }
     Vector2 MouseDelta { get; }
     float ScrollDelta { get; }
@@ -3019,6 +4392,8 @@ public enum ModifierKeys
 
         <pre><code>public interface ILogService
 {
+    LogLevel MinimumLevel { get; set; }
+    void Log(LogLevel level, string message);
     void Info(string message);
     void Warning(string message);
     void Error(string message);
@@ -3032,6 +4407,8 @@ public enum ModifierKeys
     string Name { get; }
     string[] FileExtensions { get; }
     void Import(string filePath, IImportContext context);
+    ValueTask ImportAsync(string filePath, IImportContext context,
+                          CancellationToken cancellationToken);   // default: calls Import
 }</code></pre>
 
         <h3>IExporter</h3>
@@ -3041,6 +4418,8 @@ public enum ModifierKeys
     string Name { get; }
     string[] FileExtensions { get; }
     void Export(string filePath, IExportContext context);
+    ValueTask ExportAsync(string filePath, IExportContext context,
+                          CancellationToken cancellationToken);   // default: calls Export
 }</code></pre>
 
         <h3>IImportContext</h3>
@@ -3048,6 +4427,8 @@ public enum ModifierKeys
         <pre><code>public interface IImportContext
 {
     IBlockService Blocks { get; }
+    ILayerService Layers { get; }
+    IEditorService Editor { get; }
     IMaterialService Materials { get; }
     ILogService Log { get; }
     string? TargetSceneName { get; }
@@ -3065,8 +4446,8 @@ public enum ModifierKeys
 
         <pre><code>public interface IImportExportService
 {
-    void RegisterImporter(IImporter importer);
-    void RegisterExporter(IExporter exporter);
+    IDisposable RegisterImporter(IImporter importer);
+    IDisposable RegisterExporter(IExporter exporter);
 }</code></pre>
 
         <h3>IAssetService</h3>
@@ -3076,8 +4457,53 @@ public enum ModifierKeys
     string GetAssetPath(string relativePath);
     string GetMaterialsFolder();
     void OpenFileDialog(string filter, Action&lt;string?&gt; onResult);
+    Task&lt;string?&gt; OpenFileDialogAsync(string filter, CancellationToken cancellationToken = default);
+    Task&lt;string?&gt; OpenFolderDialogAsync(CancellationToken cancellationToken = default);
+    Task&lt;string?&gt; SaveFileDialogAsync(string filter, string defaultFileName,
+                                      CancellationToken cancellationToken = default);
 }</code></pre>
 
+        <h3>IModifierService</h3>
+
+        <pre><code>public interface IModifierService
+{
+    bool Register&lt;TModifier&gt;() where TModifier : LayerModifier, new();
+    bool Register(
+        string typeId,
+        string name,
+        string description,
+        string icon,
+        ModifierCategory category,
+        int sortOrder,
+        Func&lt;LayerModifier&gt; factory);
+    bool Register(ModifierRegistration registration);
+    bool IsRegistered(string typeId);
+    bool Unregister(string typeId);
+    ModifierDescriptor? Get(string typeId);
+    IReadOnlyList&lt;ModifierDescriptor&gt; All { get; }
+    IReadOnlyList&lt;ModifierDescriptor&gt; GetByCategory(string category);
+    IReadOnlyList&lt;string&gt; GetCategories();
+    event Action&lt;ModifierDescriptor&gt;? Registered;
+    event Action&lt;string&gt;? Unregistered;
+}</code></pre>
+
+        <h3>ModifierRegistration</h3>
+
+        <pre><code>public sealed record ModifierRegistration(
+    string TypeId,
+    string Name,
+    string Description,
+    string Icon,
+    ModifierCategory Category,
+    int SortOrder,
+    Func&lt;LayerModifier&gt; Factory);</code></pre>
+
+        <h3>Thank you for reading</h3>
+        <p>
+            Sorry about how messy the codebase is. If you have any complaints, questions,
+            or suggestions, the Discord server is the place to bring them up.
+        </p>
+        
         <div class="catbar">
             <strong>Categories:</strong>
             <a href="#intro">Chunk Junk</a>
