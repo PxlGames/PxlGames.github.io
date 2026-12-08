@@ -2,4 +2,3 @@ User-agent: *
 Disallow:
 
 Sitemap: https://pxlgames.github.io/sitemap.xml
-Sitemap: https://pxlgames.github.io/chunkjunk/sitemap.xml
