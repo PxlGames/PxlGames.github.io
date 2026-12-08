@@ -1,101 +1,183 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChunkJunk</title>
-<meta name="description" content="ChunkJunk, a 3D modelling app made by Mika Henttinen.">
-<link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chunk Junk: 3D modelling and level design for games</title>
+  <meta name="description" content="Chunk Junk is a desktop 3D modelling app for building game levels and environment assets: lay them out, shape them, paint them, light them and export them to your game engine.">
+  <meta property="og:title" content="Chunk Junk">
+  <meta property="og:description" content="Build levels and 3D environment assets, shape them, paint them, light them and export them to OBJ, FBX or glTF.">
+  <meta property="og:image" content="assets/screenshots/shot-1.png">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="hero">
   <div class="hero-inner">
-    <img src="assets/favicon.png" alt="ChunkJunk logo">
-    <h1>Chunk Junk</h1>
+    <img src="assets/favicon.png" alt="Chunk Junk logo">
+    <div>
+      <h1>Chunk Junk</h1>
+      <p class="tagline">Less junk, more chunk.</p>
+    </div>
   </div>
 </header>
 
 <div class="page">
+  <main class="main">
 
-  <div class="card">
-    <p>ChunkJunk is a 3D modelling application, that lets you build models with blocks, tiles and other 3D shapes.</p>
-    <p>ChunkJunk includes many different tools (See more below), like vertex, edge and face editing, but also texturing 
-      related tools, like face paint and free form texture painting.</p>
-    <p>ChunkJunk is a good tool for level design and 3D environmental asset creation.</p>
+    <div class="card intro">
+      <p>
+        <b>Chunk Junk</b> is a 3D editor for making game levels and environments.
+        Build with tiles and blocks for blockouts, or with free-form meshes in object mode.
+        You can edit the geometry, paint textures onto faces, and stack non-destructive modifiers on your layers.
+        You can bake lighting easily on export.
+      </p>
+      <p>
+        Use it to create a lowpoly level, build modular props and environment pieces.
+      </p>
 
+      <div class="btns">
+        <a class="btn main" href="//its-not-out-yet">Get it on itch.io</a>
+        <a class="btn steam" href="//steam-not-out-yet">Get it on Steam</a>
+      </div>
+      <nav class="links">
+        <a href="wiki.html">Wiki</a>
+        <a href="pluginAPI.html">Plugin SDK</a>
+        <a href="https://discord.gg/JQ26wdaWUD">Discord</a>
+        <a href="https://www.youtube.com/@PxlDev">YouTube</a>
+      </nav>
 
-    <div class="banner"><i>i</i><span>For bug reports or more information about the app, join the Discord server.</span></div>
-
-    <div class="btns">
-      <a class="btn main" href="//its-not-out-yet">Grab ChunkJunk on itch.io</a>
-      <a class="btn" href="pluginAPI.html">Plugin API docs</a>
-      <a class="btn disc" href="https://discord.gg/JQ26wdaWUD">Discord Community</a>
-    </div>
-  </div>
-  
-  <div class="whatcanyoudo">
-    <h1 class="title">What can you do with ChunkJunk?</h1>
-    <p class="lead">There are numerous different things you can do with ChunkJunk, here is a list of the basics.</p>
-
-    <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="0" style="--c:var(--block)">Models</button>
-      <button role="tab" aria-selected="false" data-t="1" style="--c:var(--points)">Shaping</button>
-      <button role="tab" aria-selected="false" data-t="2" style="--c:var(--shaping)">Painting</button>
-      <button role="tab" aria-selected="false" data-t="3" style="--c:var(--paint)">Lighting</button>
-      <button role="tab" aria-selected="false" data-t="4" style="--c:var(--saving)">Plugins</button>
-    </div>
-    <div class="pane show" style="--c:var(--block)">
-      <h3>Models</h3>
-      <p>Blocks are a core part of how you can create models in ChunkJunk, but it isn't the only way to create them.</p>
-      <p>You can also import your own models and edit them.</p>
-      <img src="assets/screenshots/models.png" alt="Models in ChunkJunk">
+      <div class="banner"><i>i</i><span>Bug reports, feature ideas and help are all on the Discord server.</span></div>
     </div>
     
-    <div class="pane" style="--c:var(--points)">
-      <h3>Shaping</h3>
-      <p>You can edit the vertices, edges and faces of blocks, creating unique shapes.</p>
-      <img src="assets/screenshots/shaping.png" alt="Shaping in ChunkJunk">
+    <div class="sep">What can you do with Chunk Junk?</div>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true"  style="--c:var(--block)">Model</button>
+      <button role="tab" aria-selected="false" style="--c:var(--paint)">Paint and light</button>
+      <button role="tab" aria-selected="false" style="--c:var(--shaping)">Generate</button>
+      <button role="tab" aria-selected="false" style="--c:var(--points)">Export and extend</button>
+    </div>
+
+    <div class="pane show" role="tabpanel" style="--c:var(--block)">
+      <h3>Build and shape your models</h3>
+      <p>Lay out an environment quickly on a grid, then shape it into exactly what you want. Blocks are just the
+        starting point: move, cut and sculpt any face, edge or vertex, and bring in your own models to work on
+        alongside the rest of the project.</p>
+      <ul class="list">
+        <li>Build fast with a range of tools and your own reusable shapes and prefabs</li>
+        <li>Reshape anything by editing its geometry or sculpting it</li>
+        <li>Import OBJ models and use them in your environments</li>
+        <li>Keep big projects tidy with layers and folders</li>
+      </ul>
+      <img src="assets/screenshots/shaping.png" alt="Editing the faces and vertices of a model in Chunk Junk" loading="lazy">
+    </div>
+
+    <div class="pane" role="tabpanel" style="--c:var(--paint)">
+      <h3>Paint it and light it</h3>
+      <p>Texture your models, paint in the details freely, and light the project with Chunk Junk's own
+        lighting engine. All of it comes with you when you export.</p>
+      <ul class="list">
+        <li>Import any texture as a material and paint it freely onto your models</li>
+        <li>Add decals with custom brushes and blend modes</li>
+        <li>Light with directional, point, spot and area lights, with real-time shadows</li>
+        <li>Bake the lighting and shadows into the texture on export</li>
+      </ul>
+      <img src="assets/screenshots/lighting.png" alt="A painted and lit scene in Chunk Junk" loading="lazy">
+    </div>
+
+    <div class="pane" role="tabpanel" style="--c:var(--shaping)">
+      <h3>Let Chunk Junk do the repetitive work</h3>
+      <p>The Crucible generates terrain, plants and structures with a live preview. Modifiers reshape a whole layer
+        without touching the original, so everything stays editable by hand.</p>
+      <ul class="list">
+        <li>Make terrain from noise, or from any image as a heightmap</li>
+        <li>Grow trees and plants, or erode, hollow and scatter what you have built</li>
+        <li>Stack modifiers like Bend, Twist and Wave on a layer, and change them any time</li>
+      </ul>
+      <img src="assets/screenshots/shot-1.png" alt="A large generated landscape in Chunk Junk" loading="lazy">
+    </div>
+
+    <div class="pane" role="tabpanel" style="--c:var(--points)">
+      <h3>Take it to your engine, or expand Chunk Junk</h3>
+      <p>Export clean meshes with a packed texture atlas, ready for Unity, Unreal, Godot or Blender. If a tool
+        you need is missing, you can write it yourself with the plugin SDK.</p>
+      <ul class="list">
+        <li>OBJ, FBX, glTF and GLB, as separate layers or combined into one mesh</li>
+        <li>Plugins can add tools, windows and modifiers</li>
+      </ul>
+      <div class="btns">
+        <a class="btn" href="pluginAPI.html">Read the SDK docs</a>
+        <a class="btn disc" href="https://discord.gg/JQ26wdaWUD">Share your plugin on Discord</a>
+      </div>
     </div>
     
-    <div class="pane" style="--c:var(--shaping)">
-      <h3>Painting</h3>
-      <p>You can paint models in ChunkJunk. The painting includes painting with colors, and textures.</p>>
-      <img src="assets/screenshots/painting.png" alt="Painting in ChunkJunk">
+    <div class="sep">Questions</div>
+    <div class="faq">
+      <details>
+        <summary>Is Chunk Junk only for voxel art?</summary>
+        <p>No. Blocks are one way to start, but every block can be reshaped, and you can import and edit regular
+          models too. What you export is a normal textured mesh.</p>
+      </details>
+      <details>
+        <summary>Which game engines does it work with?</summary>
+        <p>Anything that reads OBJ, FBX or glTF, which covers Unity, Unreal, Godot and most others.</p>
+      </details>
+      <details>
+        <summary>What do I need to run it?</summary>
+        <p>Chunk Junk is a desktop app and needs a graphics card with OpenGL support.</p>
+      </details>
+      <details>
+        <summary>Where do I report bugs or ask for features?</summary>
+        <p>On the <a href="https://discord.gg/JQ26wdaWUD">Discord server</a>.</p>
+      </details>
+      <details>
+        <summary>Was AI used in the development of Chunk Junk?</summary>
+        <p>No. AI was not used in the development of Chunk Junk. Chunk Junk is a locally sourced,
+          human-labour-made application with delicious spaghetti code.</p>
+      </details>
     </div>
-    
-    <div class="pane" style="--c:var(--paint)">
-      <h3>Lighting</h3>
-      <p>ChunkJunk includes its very own lighting engine. When exporting your model, you can bake the created lighting into the texture automatically.</p>
-      <img src="assets/screenshots/lighting.png" alt="Lighting in ChunkJunk">
+
+    <div class="card cta">
+      <p>Ready to build something?</p>
+      <div class="btns">
+        <a class="btn main" href="//its-not-out-yet">Get it on itch.io</a>
+        <a class="btn steam" href="//steam-not-out-yet">Get it on Steam</a>
+      </div>
+      <nav class="links">
+        <a href="wiki.html">Wiki</a>
+        <a href="pluginAPI.html">Plugin SDK</a>
+        <a href="https://discord.gg/JQ26wdaWUD">Discord</a>
+        <a href="https://www.youtube.com/@PxlDev">YouTube</a>
+      </nav>
     </div>
-    
-    <div class="pane" style="--c:var(--saving)">
-      <h3>Plugins</h3>
-      <p>ChunkJunk has public plugin API, which means you can create your own plugins/mods into ChunkJunk.</p>
-      <p>For more information, go to the PluginAPI page.</p>
-      <img src="assets/screenshots/plugins.png" alt="Plugins in ChunkJunk">
-      <a class="btn disc" href="https://discord.gg/JQ26wdaWUD">Discord</a>
+
+  </main>
+
+  <aside class="side">
+    <div class="sep">Screenshots</div>
+    <div class="shots">
+      <img src="assets/screenshots/shot-1.png" alt="Forest village landscape" loading="lazy">
+      <img src="assets/screenshots/shot-2.png" alt="Islands and water with object layers" loading="lazy">
+      <img src="assets/screenshots/shot-4.png" alt="An imported character model" loading="lazy">
+      <img src="assets/screenshots/shot-5.png" alt="A dungeon level lit by torches" loading="lazy">
+      <img src="assets/screenshots/models.png" alt="A forest island in Chunk Junk" loading="lazy">
+      <img src="assets/screenshots/painting.png" alt="A painted waterfall scene" loading="lazy">
     </div>
-  </div>
-  <script>
-    (function(){
-      var tabs=document.querySelectorAll('.tabs button'),panes=document.querySelectorAll('.pane');
-      tabs.forEach(function(b,i){b.addEventListener('click',function(){
-        tabs.forEach(function(x){x.setAttribute('aria-selected',x===b)});
-        panes.forEach(function(p,j){p.classList.toggle('show',j===i)});
-      })});
-    })();
-  </script>
-  <div class="sep">Screenshots</div>
-  <div class="shots">
-    <img src="assets/screenshots/shot-1.png" alt="ChunkJunk screenshot 1">
-    <img src="assets/screenshots/shot-2.png" alt="ChunkJunk screenshot 2">
-    <img src="assets/screenshots/shot-3.png" alt="ChunkJunk screenshot 3">
-    <img src="assets/screenshots/shot-4.png" alt="ChunkJunk screenshot 4">
-  </div>
+  </aside>
 
   <footer>Made by Mika Henttinen</footer>
 </div>
+
+<script>
+  (function(){
+    var tabs=document.querySelectorAll('.tabs button'),panes=document.querySelectorAll('.pane');
+    tabs.forEach(function(b,i){b.addEventListener('click',function(){
+      tabs.forEach(function(x){x.setAttribute('aria-selected',x===b)});
+      panes.forEach(function(p,j){p.classList.toggle('show',j===i)});
+    })});
+  })();
+</script>
 </body>
 </html>
